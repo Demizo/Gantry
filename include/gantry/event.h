@@ -111,20 +111,18 @@ struct event_t
  *
  * @param[in] type The type of the event
  * @param[in] payload_size The requested event payload size in bytes
- * @param[out] event_ptr Pointer to be populated with the address of an event. It is only populated when the
- * allocation succeeds.
  *
- * @return SUCCESS, or -ENOMEM when no block that fits is free
- * @acquires memory event_ptr on-success
+ * @return The event, with a reference count of 1, or NULL when no free block fits it
+ * @acquires memory return on-non-null
  */
-int event_alloc(const event_type_t* type, size_t payload_size, event_t** event_ptr);
+event_t* event_alloc(const event_type_t* type, size_t payload_size);
 
 /**
  * @brief Convenience macro for @ref event_alloc with memory tracing
  *
- * @acquires memory event_ptr on-success
+ * @acquires memory return on-non-null
  */
-#define EVENT_ALLOC(type, payload_size, event_ptr) TRACE_WRAP(event_alloc(type, payload_size, event_ptr))
+#define EVENT_ALLOC(type, payload_size) TRACE_WRAP(event_alloc(type, payload_size))
 
 /**
  * @brief Increment the reference count of an event and all linked events
@@ -145,15 +143,15 @@ void event_ref(event_t* event);
 #define EVENT_REF(event) TRACE_WRAP_VOID(event_ref(event))
 
 /**
- * @brief Dencrement the reference count of an event and all linked events
+ * @brief Decrement the reference count of an event and all linked events
  *
  * @note It is recommended that you always use the EVENT_UNREF macro which calls this function with the debug
  * information filled in.
  *
- * @param[in] event_ptr A pointer to the event pointer to be dereferenced
- * @releases memory event_ptr
+ * @param[in] event The event to be dereferenced, NULL does nothing
+ * @releases memory event
  */
-void event_unref(event_t** event_ptr);
+void event_unref(event_t* event);
 
 /**
  * @brief Convenience macro for @ref event_unref with memory tracing

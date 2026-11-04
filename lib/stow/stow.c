@@ -258,10 +258,10 @@ static void notify_subscribers(const struct stow_item_const_metadata* item)
     // Create handle update event if needed
     if (metadata->has_handle_subscribers)
     {
-        ret = EVENT_ALLOC(&stow_update_event, sizeof(struct stow_update_event_payload), &handle_event);
-        if (ret != SUCCESS)
+        handle_event = EVENT_ALLOC(&stow_update_event, sizeof(struct stow_update_event_payload));
+        if (handle_event == NULL)
         {
-            LOG_ERR("Failed to allocate handle event for item %d (%d)", item->id, ret);
+            LOG_ERR("Failed to allocate handle event for item %d", item->id);
             return;
         }
 
@@ -275,11 +275,11 @@ static void notify_subscribers(const struct stow_item_const_metadata* item)
     // Allocate copy update event if needed
     if (metadata->has_copy_subscribers)
     {
-        ret = EVENT_ALLOC(&stow_update_event, sizeof(struct stow_update_event_payload), &copy_event);
-        if (ret != SUCCESS)
+        copy_event = EVENT_ALLOC(&stow_update_event, sizeof(struct stow_update_event_payload));
+        if (copy_event == NULL)
         {
-            LOG_ERR("Failed to allocate copy event for item %d (%d)", item->id, ret);
-            EVENT_UNREF(&handle_event);
+            LOG_ERR("Failed to allocate copy event for item %d", item->id);
+            EVENT_UNREF(handle_event);
             return;
         }
 
@@ -294,8 +294,8 @@ static void notify_subscribers(const struct stow_item_const_metadata* item)
         if (ret != SUCCESS)
         {
             LOG_ERR("Failed to get current item value (%d)", ret);
-            EVENT_UNREF(&handle_event);
-            EVENT_UNREF(&copy_event);
+            EVENT_UNREF(handle_event);
+            EVENT_UNREF(copy_event);
             return;
         }
 
@@ -319,8 +319,8 @@ static void notify_subscribers(const struct stow_item_const_metadata* item)
     }
 
     // Release the initial reference. Subscribers claim ownership of events they are passed.
-    EVENT_UNREF(&handle_event);
-    EVENT_UNREF(&copy_event);
+    EVENT_UNREF(handle_event);
+    EVENT_UNREF(copy_event);
 }
 
 /**

@@ -111,7 +111,7 @@ struct gantry_module
         if (k_msgq_put(&(_queue), (void*)&event, K_NO_WAIT) != 0) \
         {                                                         \
             LOG_WRN("Event dropped, queue full");                 \
-            EVENT_UNREF(&event);                                  \
+            EVENT_UNREF(event);                                   \
         }                                                         \
         else                                                      \
         {                                                         \

@@ -230,7 +230,7 @@ static void post_event(event_t* event, uint32_t request)
     if (k_msgq_put(&console_queue, &msg, K_NO_WAIT) != 0)
     {
         LOG_WRN("Console queue full, event dropped");
-        EVENT_UNREF(&event);
+        EVENT_UNREF(event);
     }
     else
     {
@@ -308,7 +308,7 @@ static void peer_console_thread(void* arg1, void* arg2, void* arg3)
         {
             const struct stow_client_update_payload* update = (const void*)event->data.buf;
             print_peer_value("@update", &update->value);
-            EVENT_UNREF(&event);
+            EVENT_UNREF(event);
         }
         else
         {
@@ -316,7 +316,7 @@ static void peer_console_thread(void* arg1, void* arg2, void* arg3)
             char prefix[32];
             snprintf(prefix, sizeof(prefix), "@done %u %d", msg.request, result->err);
             print_peer_value(prefix, (result->count > 0U) ? &result->values[0] : NULL);
-            EVENT_UNREF(&event);
+            EVENT_UNREF(event);
         }
     }
 }

@@ -53,14 +53,15 @@ static void on_free(event_t* event)
 
 int msg_event_alloc(struct net_buf* buf, event_t** event_ptr)
 {
-    int ret = EVENT_ALLOC(&msg_event, sizeof(struct msg_event_payload), event_ptr);
-    if (ret != SUCCESS)
+    event_t* event = EVENT_ALLOC(&msg_event, sizeof(struct msg_event_payload));
+    if (event == NULL)
     {
-        return ret;
+        return -ENOMEM;
     }
 
-    struct msg_event_payload* payload = (struct msg_event_payload*)(*event_ptr)->data.buf;
+    struct msg_event_payload* payload = (struct msg_event_payload*)event->data.buf;
     payload->buf = buf;
 
+    *event_ptr = event;
     return SUCCESS;
 }

@@ -100,7 +100,7 @@ static void on_update(event_t* event)
     const struct controller_msg msg = { .update = event };
     if (k_msgq_put(&controller_queue, &msg, K_NO_WAIT) != 0)
     {
-        EVENT_UNREF(&event);
+        EVENT_UNREF(event);
     }
     else
     {
@@ -171,7 +171,7 @@ static void controller_app_thread(void* arg1, void* arg2, void* arg3)
             {
                 check_battery(update->peer, update->value.value.data.int_value);
             }
-            EVENT_UNREF(&event);
+            EVENT_UNREF(event);
         }
     }
 }

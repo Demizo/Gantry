@@ -486,8 +486,8 @@ ZTEST(stow_runtime, test_broadcast_reaches_each_opened_session_once)
     open_session(SESSION_B);
     close_on(&answering_endpoint, SESSION_B);
 
-    event_t* event = NULL;
-    zassert_equal(EVENT_ALLOC(&test_event, 0, &event), 0);
+    event_t* event = EVENT_ALLOC(&test_event, 0);
+    zassert_not_null(event);
     zassert_equal(stow_runtime_broadcast(&answering, event), 0);
     test_settle();
 
@@ -506,8 +506,8 @@ ZTEST(stow_runtime, test_broadcast_releases_the_event_when_the_queue_is_full)
     {
     }
 
-    event_t* event = NULL;
-    zassert_equal(EVENT_ALLOC(&test_event, 0, &event), 0);
+    event_t* event = EVENT_ALLOC(&test_event, 0);
+    zassert_not_null(event);
     zassert_equal(stow_runtime_broadcast(&answering, event), -ENOBUFS);
     zassert_equal(atomic_get(&events_freed), 1);
     open_gate();

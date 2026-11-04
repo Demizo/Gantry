@@ -121,7 +121,7 @@ static void on_disconnected(struct bt_conn* conn, uint8_t reason)
     event_t* event = NULL;
     while (k_msgq_get(&ble_interface_queue, (void*)&event, K_NO_WAIT) == 0)
     {
-        EVENT_UNREF(&event);
+        EVENT_UNREF(event);
     }
 
     struct net_buf* frame = NULL;
@@ -169,7 +169,7 @@ static ssize_t nus_rx_write(
     if (k_msgq_put(&ble_interface_queue, (const void*)&event, K_NO_WAIT) != 0)
     {
         LOG_WRN("Failed to queue message event; dropping %u bytes", len);
-        event_unref(&event);
+        event_unref(event);
     }
 
     PASS_OWNERSHIP(event);
@@ -265,7 +265,7 @@ static void ble_interface_thread(void* arg1, void* arg2, void* arg3)
                 LOG_WRN("Failed to receive BLE frame: %d", ret);
             }
 
-            EVENT_UNREF(&event);
+            EVENT_UNREF(event);
         }
 
         while (k_msgq_get(&ble_tx_queue, (void*)&frame, K_NO_WAIT) == 0)

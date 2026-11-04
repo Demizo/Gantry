@@ -336,7 +336,7 @@ static void ble_manager_thread(void* arg1, void* arg2, void* arg3)
                 }
             }
 
-            EVENT_UNREF(&event);
+            EVENT_UNREF(event);
         }
         else
         {

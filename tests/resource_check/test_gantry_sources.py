@@ -154,6 +154,21 @@ def test_allocating_over_a_held_block_is_reported(tmp_path, library_annotations)
     )
 
 
+def test_an_event_left_unreleased_on_one_path_is_reported(
+    tmp_path, library_annotations
+):
+    unref = "EVENT_UNREF(handle_event);\n            EVENT_UNREF(copy_event);\n            return;"
+    findings = _check_mutated(
+        tmp_path,
+        library_annotations,
+        LIB / "stow" / "stow.c",
+        unref,
+        unref.replace("EVENT_UNREF(copy_event);\n            ", ""),
+    )
+
+    assert any("'copy_event'" in f.text and "not released" in f.text for f in findings)
+
+
 def test_sending_a_response_twice_is_reported(tmp_path, library_annotations):
     send = "stow_transport_send(session->transport, session->id, buf);"
     findings = _check_mutated(

@@ -247,7 +247,7 @@ static int check_available(struct stow_client_peer* peer, const struct request* 
 static void abandon_request(struct stow_client_peer* peer, void* ids, event_t* result, bool waited)
 {
     MEM_UNREF(ids);
-    EVENT_UNREF(&result);
+    EVENT_UNREF(result);
     if (waited)
     {
         k_sem_give(&peer->slot_free);
@@ -280,10 +280,10 @@ static int request(
     if (cb != NULL)
     {
         size_t values = (req->code == STOW_MSG_GET) ? req->count : 0U;
-        if (EVENT_ALLOC(
-                &stow_client_result_event,
-                sizeof(struct stow_client_result_payload) + values * sizeof(struct stow_client_value),
-                &result) != SUCCESS)
+        result = EVENT_ALLOC(
+            &stow_client_result_event,
+            sizeof(struct stow_client_result_payload) + values * sizeof(struct stow_client_value));
+        if (result == NULL)
         {
             return -ENOBUFS;
         }
@@ -301,7 +301,7 @@ static int request(
         ids_copy = MEM_ALLOC(req->count * sizeof(uint16_t));
         if (ids_copy == NULL)
         {
-            EVENT_UNREF(&result);
+            EVENT_UNREF(result);
             return -ENOBUFS;
         }
         memcpy(ids_copy, req->ids, req->count * sizeof(uint16_t));
@@ -525,8 +525,8 @@ static void handle_update(struct stow_client_peer* peer, struct stow_msg_reader*
         return;
     }
 
-    event_t* event = NULL;
-    if (EVENT_ALLOC(&stow_client_update_event, sizeof(struct stow_client_update_payload), &event) != SUCCESS)
+    event_t* event = EVENT_ALLOC(&stow_client_update_event, sizeof(struct stow_client_update_payload));
+    if (event == NULL)
     {
         LOG_WRN("Dropped an Update from session %u, no event was free", peer->session.id);
         stow_msg_entry_release(&entry);
@@ -541,7 +541,7 @@ static void handle_update(struct stow_client_peer* peer, struct stow_msg_reader*
     PASS_OWNERSHIP(entry);
 
     CALL_HOOKS(update, event);
-    EVENT_UNREF(&event);
+    EVENT_UNREF(event);
 }
 
 /**

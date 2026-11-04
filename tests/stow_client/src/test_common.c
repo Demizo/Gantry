@@ -86,7 +86,7 @@ static void on_update(event_t* event)
     event_ref(event);
     if (k_msgq_put(&test_updates, &event, K_NO_WAIT) != 0)
     {
-        event_unref(&event);
+        event_unref(event);
         zassert_unreachable("update log full");
     }
     PASS_OWNERSHIP(event);
@@ -97,7 +97,7 @@ static void purge_updates(void)
     event_t* event = NULL;
     while (k_msgq_get(&test_updates, &event, K_NO_WAIT) == 0)
     {
-        event_unref(&event);
+        event_unref(event);
     }
 }
 
@@ -290,7 +290,7 @@ void test_async_release(struct test_async* async)
 {
     event_t* event = async->event;
     async->event = NULL;
-    event_unref(&event);
+    event_unref(event);
 }
 
 uint32_t test_blocks_in_use(void)

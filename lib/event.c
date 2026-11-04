@@ -66,7 +66,7 @@ static void release_event(void* block)
 //* Public Function Definitions
 //**********************************************************
 
-int event_alloc(const event_type_t* type, size_t payload_size, event_t** event_ptr)
+event_t* event_alloc(const event_type_t* type, size_t payload_size)
 {
     // Account for event header size in total size
     size_t total_size = sizeof(event_t) + payload_size;
@@ -74,15 +74,14 @@ int event_alloc(const event_type_t* type, size_t payload_size, event_t** event_p
     if (event == NULL)
     {
         LOG_ERR("Failed to allocate event");
-        return -ENOMEM;
+        return NULL;
     }
 
     event_init(event, type, payload_size);
 
     LOG_DBG("Event allocated: type: %d, payload size: %zu", type->id, payload_size);
 
-    *event_ptr = event;
-    return SUCCESS;
+    return event;
 }
 
 void event_ref(event_t* event)
@@ -102,14 +101,14 @@ void event_ref(event_t* event)
     PASS_OWNERSHIP(current);
 }
 
-void event_unref(event_t** event)
+void event_unref(event_t* event)
 {
     event_t* current = NULL;
     event_t* next = NULL;
     int chain_length = 0;
 
     // Iterate over linked events, decrementing the reference count
-    current = *event;
+    current = event;
     PASS_OWNERSHIP(event);
     while (current != NULL && (chain_length < LINKED_EVENT_CHAIN_LEN_MAX))
     {

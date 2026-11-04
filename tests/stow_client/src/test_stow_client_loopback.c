@@ -270,7 +270,7 @@ ZTEST(stow_client_loopback, test_subscribed_updates_arrive_as_events_until_unsub
     zassert_equal_ptr(update->peer, peer);
     zassert_equal(update->value.id, PEER_ID_COUNTER);
     zassert_equal(update->value.value.data.int_value, 55);
-    event_unref(&event);
+    event_unref(event);
 
     Point_t point = { .x = 1, .y = 2, .label = "kept" };
     zassert_equal(
@@ -280,7 +280,7 @@ ZTEST(stow_client_loopback, test_subscribed_updates_arrive_as_events_until_unsub
     update = (const struct stow_client_update_payload*)event->data.buf;
     zassert_equal(update->value.id, PEER_ID_POSITION);
     zassert_str_equal(((const peer_Point_t*)update->value.value.data.raw_value)->label, "kept");
-    event_unref(&event);
+    event_unref(event);
 
     zassert_equal(stow_client_unsubscribe(peer, ids, 2), 0);
     zassert_equal(stow_set(STOW_ID_COUNTER, (data_value_t){ .type = STOW_ITEM_TYPE_INT, .data.int_value = 56 }), 0);
@@ -300,7 +300,7 @@ ZTEST(stow_client_loopback, test_a_value_kept_with_a_reference_outlives_its_even
     zassert_equal(test_next_update(TEST_WAIT, &event), 0);
     struct stow_client_value kept = ((const struct stow_client_update_payload*)event->data.buf)->value;
     stow_client_ref(&test_peer_client, &kept);
-    event_unref(&event);
+    event_unref(event);
 
     zassert_str_equal(((const peer_Point_t*)kept.value.data.raw_value)->label, "ref");
     stow_client_release(&test_peer_client, &kept);
@@ -348,7 +348,7 @@ ZTEST(stow_client_loopback, test_an_event_kept_after_its_peer_closes_is_released
     const struct stow_client_update_payload* update = (const struct stow_client_update_payload*)event->data.buf;
     zassert_equal(stow_client_peer_session_id(update->peer), other_link.session_id);
     zassert_str_equal(((const peer_Point_t*)update->value.value.data.raw_value)->label, "closed");
-    event_unref(&event);
+    event_unref(event);
 
     zassert_equal(test_blocks_in_use(), blocks, "event, value or peer leaked");
 }

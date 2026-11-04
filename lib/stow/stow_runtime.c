@@ -400,7 +400,7 @@ static bool handle_next_entry(struct stow_runtime* runtime)
     {
         event_t* event = take_event(&entry);
         deliver_update(runtime, event);
-        EVENT_UNREF(&event);
+        EVENT_UNREF(event);
         return true;
     }
     struct net_buf* buf = take_buf(&entry);
@@ -560,7 +560,7 @@ int stow_runtime_broadcast(struct stow_runtime* runtime, event_t* event)
     const struct stow_runtime_entry entry = { .kind = STOW_RUNTIME_BROADCAST, .event = event };
     if (enqueue(runtime, &entry) != SUCCESS)
     {
-        EVENT_UNREF(&event);
+        EVENT_UNREF(event);
         return -ENOBUFS;
     }
     PASS_OWNERSHIP(event);
