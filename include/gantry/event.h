@@ -111,10 +111,10 @@ struct event_t
  *
  * @param[in] type The type of the event
  * @param[in] payload_size The requested event payload size in bytes
- * @param[out] event_ptr Pointer to be populated with the address of an event. This pointer must point to a NULL
- * pointer when this function is called. It is only populated when the allocation succeeds.
+ * @param[out] event_ptr Pointer to be populated with the address of an event. It is only populated when the
+ * allocation succeeds.
  *
- * @return result of @ref mem_alloc
+ * @return SUCCESS, or -ENOMEM when no block that fits is free
  * @acquires memory event_ptr on-success
  */
 int event_alloc(const event_type_t* type, size_t payload_size, event_t** event_ptr);
@@ -150,11 +150,7 @@ void event_ref(event_t* event);
  * @note It is recommended that you always use the EVENT_UNREF macro which calls this function with the debug
  * information filled in.
  *
- * @note If event_ptr already points to a NULL pointer, this function will assume that the event was already freed and
- * do nothing.
- *
- * @param[in,out] event_ptr A pointer to the event pointer to be dereferenced. If the reference count reaches 0,
- * the event pointer will be set to NULL.
+ * @param[in] event_ptr A pointer to the event pointer to be dereferenced
  * @releases memory event_ptr
  */
 void event_unref(event_t** event_ptr);

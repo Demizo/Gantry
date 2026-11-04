@@ -100,19 +100,18 @@ static int delete_stored_value(const char* name)
     // The length of the setting with the stow prefix (+ 1 for '/', + 1 for null terminator)
     // SAFETY: Subtree and name strings are guaranteed to be terminated.
     uint16_t settings_name_len = strlen(STOW_SETTINGS_SUBTREE) + 1 + strlen(name) + 1;
-    void* settings_name = NULL;
-    ret = MEM_ALLOC(settings_name_len, &settings_name);
-    if (ret != SUCCESS)
+    void* settings_name = MEM_ALLOC(settings_name_len);
+    if (settings_name == NULL)
     {
-        LOG_ERR("Failed to allocate name during deletion of %s (%d)", name, ret);
-        return ret;
+        LOG_ERR("Failed to allocate name during deletion of %s", name);
+        return -ENOMEM;
     }
 
     int len = snprintf(settings_name, settings_name_len, "%s/%s", STOW_SETTINGS_SUBTREE, name);
     ASSERT(len == (settings_name_len - 1), "Failed to construct settings key");
 
     ret = settings_delete(settings_name);
-    MEM_UNREF(&settings_name);
+    MEM_UNREF(settings_name);
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to delete %s", name);
@@ -143,19 +142,18 @@ static int stow_set_handler(const char* name, size_t len, settings_read_cb read_
 
     const struct stow_item_const_metadata* item = &g_stow_const_metadata[item_id];
 
-    void* read_block = NULL;
-    ret = MEM_ALLOC(len, &read_block);
-    if (ret != SUCCESS)
+    void* read_block = MEM_ALLOC(len);
+    if (read_block == NULL)
     {
-        LOG_ERR("Failed to allocate block of size %d to load %s (%d)", len, name, ret);
-        return ret;
+        LOG_ERR("Failed to allocate block of size %d to load %s", len, name);
+        return -ENOMEM;
     }
 
     size_t read_len = read_cb(cb_arg, read_block, len);
     if (read_len != len)
     {
         LOG_ERR("Failed to read %s", name);
-        MEM_UNREF(&read_block);
+        MEM_UNREF(read_block);
         (void)delete_stored_value(name);
         return -EIO;
     }
@@ -164,7 +162,7 @@ static int stow_set_handler(const char* name, size_t len, settings_read_cb read_
     ZCBOR_STATE_D(decoder, STOW_DEPTH_MAX, read_block, len, 1, 0);
     data_value_t decoded_value = { 0 };
     ret = item->interface->decode(decoder, &decoded_value);
-    MEM_UNREF(&read_block);
+    MEM_UNREF(read_block);
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to decode %s", name);
@@ -244,24 +242,22 @@ int stow_storage_save_item(const struct stow_item_const_metadata* item)
     // The length of the setting with the stow prefix (+ 1 for '/', + 1 for null terminator)
     // SAFETY: Subtree and name strings are guaranteed to be terminated.
     uint16_t settings_name_len = strlen(STOW_SETTINGS_SUBTREE) + 1 + strlen(item->name) + 1;
-    void* settings_name = NULL;
-    ret = MEM_ALLOC(settings_name_len, &settings_name);
-    if (ret != SUCCESS)
+    void* settings_name = MEM_ALLOC(settings_name_len);
+    if (settings_name == NULL)
     {
-        LOG_ERR("Failed to allocate name when saving %s (%d)", item->name, ret);
-        return ret;
+        LOG_ERR("Failed to allocate name when saving %s", item->name);
+        return -ENOMEM;
     }
 
     int len = snprintf(settings_name, settings_name_len, "%s/%s", STOW_SETTINGS_SUBTREE, item->name);
     ASSERT(len == (settings_name_len - 1), "Failed to construct settings key");
 
-    void* encoded_value_block = NULL;
-    ret = MEM_ALLOC(CONFIG_STOW_ITEM_STORAGE_SIZE_MAX, &encoded_value_block);
-    if (ret != SUCCESS)
+    void* encoded_value_block = MEM_ALLOC(CONFIG_STOW_ITEM_STORAGE_SIZE_MAX);
+    if (encoded_value_block == NULL)
     {
-        LOG_ERR("Failed to allocate encoded value block when saving %s (%d)", item->name, ret);
-        MEM_UNREF(&settings_name);
-        return ret;
+        LOG_ERR("Failed to allocate encoded value block when saving %s", item->name);
+        MEM_UNREF(settings_name);
+        return -ENOMEM;
     }
 
     ZCBOR_STATE_E(encoder, 1, encoded_value_block, CONFIG_STOW_ITEM_STORAGE_SIZE_MAX, 1);
@@ -273,8 +269,8 @@ int stow_storage_save_item(const struct stow_item_const_metadata* item)
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to get current value when saving %s (%d)", item->name, ret);
-        MEM_UNREF(&settings_name);
-        MEM_UNREF(&encoded_value_block);
+        MEM_UNREF(settings_name);
+        MEM_UNREF(encoded_value_block);
         return ret;
     }
 
@@ -283,14 +279,14 @@ int stow_storage_save_item(const struct stow_item_const_metadata* item)
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to encode value when saving %s (%d)", item->name, ret);
-        MEM_UNREF(&settings_name);
-        MEM_UNREF(&encoded_value_block);
+        MEM_UNREF(settings_name);
+        MEM_UNREF(encoded_value_block);
         return ret;
     }
 
     ret = settings_save_one(settings_name, encoded_value_block, (encoder->payload - (uint8_t*)encoded_value_block));
-    MEM_UNREF(&settings_name);
-    MEM_UNREF(&encoded_value_block);
+    MEM_UNREF(settings_name);
+    MEM_UNREF(encoded_value_block);
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to save %s (%d)", item->name, ret);

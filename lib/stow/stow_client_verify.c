@@ -197,22 +197,21 @@ static int check_item(const struct stow_client_item* item, const struct stow_msg
     }
 
     size_t len = description->constraints.len;
-    void* expected = NULL;
-    int ret = MEM_ALLOC(len, &expected);
-    if (ret != SUCCESS)
+    void* expected = MEM_ALLOC(len);
+    if (expected == NULL)
     {
         return -ENOMEM;
     }
 
     zcbor_state_t encoder[STOW_MSG_WRITER_STATES];
     zcbor_new_encode_state(encoder, ARRAY_SIZE(encoder), expected, len, 1);
-    ret = item->interface->encode_constraints(encoder, &item->constraints);
+    int ret = item->interface->encode_constraints(encoder, &item->constraints);
     if (ret == SUCCESS && ((size_t)(encoder[0].payload - (const uint8_t*)expected) != len ||
                            memcmp(expected, description->constraints.value, len) != 0))
     {
         ret = -EINVAL;
     }
-    MEM_UNREF(&expected);
+    MEM_UNREF(expected);
     return (ret == -ENOMEM) ? -EINVAL : ret;
 }
 

@@ -32,10 +32,7 @@ static void free_all_blocks(void** blocks, int count)
 {
     for (int i = 0; i < count; i++)
     {
-        if (blocks[i] != NULL)
-        {
-            MEM_UNREF(&blocks[i]);
-        }
+        MEM_UNREF(blocks[i]);
     }
 }
 
@@ -45,78 +42,39 @@ static void free_all_blocks(void** blocks, int count)
 
 ZTEST_SUITE(mem_alloc, NULL, NULL, NULL, NULL, NULL);
 
-ZTEST(mem_alloc, test_alloc_basic)
-{
-    void* block = NULL;
-    int ret = MEM_ALLOC(8, &block);
-    zassert_equal(ret, 0);
-    zassert_not_null(block);
-    MEM_UNREF(&block);
-}
-
-ZTEST(mem_alloc, test_alloc_null_block_ptr)
-{
-    int ret = MEM_ALLOC(8, NULL);
-    zassert_equal(ret, -EINVAL);
-}
-
-ZTEST(mem_alloc, test_alloc_non_null_block_ptr)
-{
-    void* block = NULL;
-    MEM_ALLOC(8, &block);
-    zassert_not_null(block);
-
-    int ret = MEM_ALLOC(8, &block);
-    zassert_equal(ret, -ENOTEMPTY);
-    MEM_UNREF(&block);
-}
-
-ZTEST(mem_alloc, test_alloc_zero_size)
-{
-    void* block = NULL;
-    int ret = MEM_ALLOC(0, &block);
-    zassert_equal(ret, -EINVAL);
-}
-
-ZTEST(mem_alloc, test_alloc_too_large)
-{
-    void* block = NULL;
-    int ret = MEM_ALLOC(4096, &block);
-    zassert_equal(ret, -EINVAL);
-}
-
-ZTEST(mem_alloc, test_alloc_selects_smallest_pool)
+ZTEST(mem_alloc, test_alloc_returns_a_block_from_the_smallest_fitting_pool)
 {
     uint32_t used_before, total, used_after;
     mem_get_pool_usage(0, &used_before, &total);
 
-    void* block = NULL;
-    MEM_ALLOC(8, &block);  // fits in pool 0 (16 bytes)
+    void* block = MEM_ALLOC(8);
     zassert_not_null(block);
 
     mem_get_pool_usage(0, &used_after, &total);
     zassert_equal(used_after, used_before + 1);
 
-    MEM_UNREF(&block);
+    MEM_UNREF(block);
 }
 
-ZTEST(mem_alloc, test_alloc_exhausted)
+ZTEST(mem_alloc, test_alloc_returns_null_when_exhausted)
 {
-    // Exhaust all pools for size <= 16 bytes
-    // Pool 0 has 4 blocks, pool 1 has 2, pool 2 has 1: total 7 for small sizes
-    void* blocks[8] = { 0 };
-    int count = 0;
-    int ret = 0;
-
-    while (ret == 0 && count < (int)ARRAY_SIZE(blocks))
+    void* blocks[CONFIG_MEM_POOL1_BLOCK_COUNT + CONFIG_MEM_POOL2_BLOCK_COUNT + CONFIG_MEM_POOL3_BLOCK_COUNT] = { 0 };
+    for (int i = 0; i < (int)ARRAY_SIZE(blocks); i++)
     {
-        ret = MEM_ALLOC(8, &blocks[count]);
-        if (ret == 0) count++;
+        blocks[i] = MEM_ALLOC(8);
+        zassert_not_null(blocks[i]);
     }
 
-    zassert_equal(ret, -ENOMEM);
-    free_all_blocks(blocks, count);
+    zassert_is_null(MEM_ALLOC(8));
+    free_all_blocks(blocks, ARRAY_SIZE(blocks));
 }
+
+ZTEST(mem_alloc, test_alloc_returns_null_above_the_largest_block)
+{
+    zassert_is_null(MEM_ALLOC(CONFIG_MEM_POOL3_BLOCK_SIZE + 1));
+}
+
+ZTEST(mem_alloc, test_alloc_returns_null_for_a_zero_size) { zassert_is_null(MEM_ALLOC(0)); }
 
 // ---------------------------------------------------------------------------
 // Suite: mem_ref_unref
@@ -127,33 +85,23 @@ ZTEST_SUITE(mem_ref_unref, NULL, NULL, NULL, NULL, NULL);
 ZTEST(mem_ref_unref, test_block_is_kept_until_its_last_unref)
 {
     uint32_t baseline = blocks_in_use();
-    void* block = NULL;
-    MEM_ALLOC(8, &block);
+    void* block = MEM_ALLOC(8);
     MEM_REF(block);
 
-    MEM_UNREF(&block);
-    zassert_not_null(block);
+    MEM_UNREF(block);
     zassert_equal(blocks_in_use(), baseline + 1);
 
-    MEM_UNREF(&block);
-    zassert_is_null(block);
+    MEM_UNREF(block);
     zassert_equal(blocks_in_use(), baseline);
 }
 
-ZTEST(mem_ref_unref, test_unref_frees_at_zero)
+ZTEST(mem_ref_unref, test_unref_null_is_a_no_op)
 {
-    void* block = NULL;
-    MEM_ALLOC(8, &block);
-    MEM_UNREF(&block);
-    zassert_is_null(block);
-}
+    uint32_t baseline = blocks_in_use();
 
-ZTEST(mem_ref_unref, test_unref_null_ptr_no_op)
-{
-    void* block = NULL;
-    // Should not assert or crash
-    MEM_UNREF(&block);
-    zassert_is_null(block);
+    MEM_UNREF(NULL);
+
+    zassert_equal(blocks_in_use(), baseline);
 }
 
 // ---------------------------------------------------------------------------
@@ -181,41 +129,33 @@ ZTEST_SUITE(mem_unref_with, NULL, NULL, reset_on_free, NULL, NULL);
 ZTEST(mem_unref_with, test_on_free_runs_once_on_the_last_unref_with_contents_readable)
 {
     uint32_t baseline = blocks_in_use();
-    void* block = NULL;
-    MEM_ALLOC(sizeof(uint32_t), &block);
+    void* block = MEM_ALLOC(sizeof(uint32_t));
     *(uint32_t*)block = 0xC0FFEE;
     MEM_REF(block);
 
-    mem_unref_with(&block, record_on_free);
+    mem_unref_with(block, record_on_free);
     zassert_equal(on_free_call_count, 0);
-    zassert_not_null(block);
 
-    mem_unref_with(&block, record_on_free);
+    mem_unref_with(block, record_on_free);
     zassert_equal(on_free_call_count, 1);
     zassert_equal(on_free_saw_value, 0xC0FFEE);
-    zassert_is_null(block);
     zassert_equal(blocks_in_use(), baseline);
 }
 
 ZTEST(mem_unref_with, test_null_on_free_frees_the_block)
 {
     uint32_t baseline = blocks_in_use();
-    void* block = NULL;
-    MEM_ALLOC(8, &block);
+    void* block = MEM_ALLOC(8);
 
-    mem_unref_with(&block, NULL);
+    mem_unref_with(block, NULL);
 
-    zassert_is_null(block);
     zassert_equal(blocks_in_use(), baseline);
 }
 
 ZTEST(mem_unref_with, test_null_block_is_a_no_op)
 {
-    void* block = NULL;
+    mem_unref_with(NULL, record_on_free);
 
-    mem_unref_with(&block, record_on_free);
-
-    zassert_is_null(block);
     zassert_equal(on_free_call_count, 0);
 }
 
@@ -239,13 +179,11 @@ ZTEST(mem_pool_info, test_get_pool_usage_initial)
 ZTEST(mem_pool_info, test_get_pool_usage_after_alloc)
 {
     uint32_t used, total;
-    void* block = NULL;
-
-    MEM_ALLOC(8, &block);
+    void* block = MEM_ALLOC(8);
     mem_get_pool_usage(0, &used, &total);
     zassert_equal(used, 1);
 
-    MEM_UNREF(&block);
+    MEM_UNREF(block);
     mem_get_pool_usage(0, &used, &total);
     zassert_equal(used, 0);
 }
@@ -311,20 +249,18 @@ ZTEST(mem_watermark, test_watermark_fires_at_threshold)
     // Pool 0 has 4 blocks. Set watermark at 50% (2/4 blocks).
     mem_set_watermark(0, 50, watermark_cb);
 
-    void* b1 = NULL;
-    void* b2 = NULL;
-    MEM_ALLOC(8, &b1);
+    void* b1 = MEM_ALLOC(8);
     run_watermark_callbacks();
     zassert_equal(watermark_call_count, 0);
 
-    MEM_ALLOC(8, &b2);  // 2/4 = 50%: watermark should fire
+    void* b2 = MEM_ALLOC(8);  // 2/4 = 50%: watermark should fire
     run_watermark_callbacks();
     zassert_equal(watermark_call_count, 1);
     zassert_equal(watermark_last_pool, 0);
     zassert_equal(watermark_last_percent, 50);
 
-    MEM_UNREF(&b1);
-    MEM_UNREF(&b2);
+    MEM_UNREF(b1);
+    MEM_UNREF(b2);
 }
 
 ZTEST(mem_watermark, test_watermark_fires_only_once)
@@ -334,7 +270,7 @@ ZTEST(mem_watermark, test_watermark_fires_only_once)
     void* blocks[4] = { 0 };
     for (int i = 0; i < 4; i++)
     {
-        MEM_ALLOC(8, &blocks[i]);
+        blocks[i] = MEM_ALLOC(8);
     }
 
     run_watermark_callbacks();
@@ -353,43 +289,39 @@ ZTEST(mem_watermark, test_watermark_reset_on_re_register)
 {
     // Trigger the watermark once
     mem_set_watermark(0, 25, watermark_cb);
-    void* b1 = NULL;
-    MEM_ALLOC(8, &b1);
+    void* b1 = MEM_ALLOC(8);
     run_watermark_callbacks();
     zassert_equal(watermark_call_count, 1);
-    MEM_UNREF(&b1);
+    MEM_UNREF(b1);
 
     // Re-register to reset triggered state
     mem_set_watermark(0, 25, watermark_cb);
-    void* b2 = NULL;
-    MEM_ALLOC(8, &b2);
+    void* b2 = MEM_ALLOC(8);
     run_watermark_callbacks();
     zassert_equal(watermark_call_count, 2);
-    MEM_UNREF(&b2);
+    MEM_UNREF(b2);
 }
 
 ZTEST(mem_watermark, test_watermark_callback_runs_in_thread_context)
 {
     mem_set_watermark(0, 25, watermark_cb);
 
-    void* block = NULL;
-    MEM_ALLOC(8, &block);
+    void* block = MEM_ALLOC(8);
     run_watermark_callbacks();
 
     zassert_equal(watermark_call_count, 1);
     zassert_false(watermark_saw_isr, "Watermark callback ran in interrupt context");
     zassert_false(watermark_saw_irq_locked, "Watermark callback ran with interrupts locked");
 
-    MEM_UNREF(&block);
+    MEM_UNREF(block);
 }
 
 ZTEST(mem_watermark, test_watermark_callback_runs_in_thread_context_when_allocated_under_irq_lock)
 {
     mem_set_watermark(0, 25, watermark_cb);
 
-    void* block = NULL;
     unsigned int key = irq_lock();
-    MEM_ALLOC(8, &block);
+    void* block = MEM_ALLOC(8);
     irq_unlock(key);
     run_watermark_callbacks();
 
@@ -397,13 +329,13 @@ ZTEST(mem_watermark, test_watermark_callback_runs_in_thread_context_when_allocat
     zassert_false(watermark_saw_isr, "Watermark callback ran in interrupt context");
     zassert_false(watermark_saw_irq_locked, "Watermark callback ran with interrupts locked");
 
-    MEM_UNREF(&block);
+    MEM_UNREF(block);
 }
 
 static void offload_alloc(const void* arg)
 {
     void** block = (void**)arg;
-    MEM_ALLOC(8, block);
+    *block = MEM_ALLOC(8);
 }
 
 ZTEST(mem_watermark, test_watermark_triggered_from_isr_runs_in_thread_context)
@@ -421,26 +353,25 @@ ZTEST(mem_watermark, test_watermark_triggered_from_isr_runs_in_thread_context)
     zassert_false(watermark_saw_isr, "Watermark callback ran in interrupt context");
     zassert_false(watermark_saw_irq_locked, "Watermark callback ran with interrupts locked");
 
-    MEM_UNREF(&block);
+    MEM_UNREF(block);
 }
 
 ZTEST(mem_watermark, test_watermark_does_not_re_fire)
 {
     // Trigger the watermark once
     mem_set_watermark(0, 25, watermark_cb);
-    void* b1 = NULL;
-    MEM_ALLOC(8, &b1);
+    void* b1 = MEM_ALLOC(8);
     run_watermark_callbacks();
     zassert_equal(watermark_call_count, 1);
 
     // Go below watermark
-    MEM_UNREF(&b1);
+    MEM_UNREF(b1);
 
     // Attempt to trigger watermark again
-    MEM_ALLOC(8, &b1);
+    b1 = MEM_ALLOC(8);
     run_watermark_callbacks();
     zassert_equal(watermark_call_count, 1);
-    MEM_UNREF(&b1);
+    MEM_UNREF(b1);
 }
 
 // ---------------------------------------------------------------------------
@@ -451,18 +382,31 @@ ZTEST_SUITE(mem_internal, NULL, NULL, NULL, NULL, NULL);
 
 ZTEST(mem_internal, test_validate_valid_block)
 {
-    void* block = NULL;
-    MEM_ALLOC(8, &block);
+    void* block = MEM_ALLOC(8);
     zassert_not_null(validate_and_get_header(block));
-    MEM_UNREF(&block);
+    MEM_UNREF(block);
 }
 
 ZTEST(mem_internal, test_validate_null_block) { zassert_is_null(validate_and_get_header(NULL)); }
 
+ZTEST(mem_internal, test_a_freed_block_fails_validation)
+{
+    void* block = MEM_ALLOC(8);
+    mem_block_header_t* header = validate_and_get_header(block);
+    MEM_UNREF(block);
+
+    zassert_is_null(validate_and_get_header(block));
+    // The slab's free list overwrites only the first pointer-sized bytes of a freed block
+    BUILD_ASSERT(sizeof(header->magic) > sizeof(void*), "No magic byte is left to check");
+    for (size_t i = sizeof(void*); i < sizeof(header->magic); i++)
+    {
+        zassert_equal(header->magic[i], 0, "magic byte %zu was not cleared", i);
+    }
+}
+
 ZTEST(mem_internal, test_validate_corrupted_magic)
 {
-    void* block = NULL;
-    MEM_ALLOC(8, &block);
+    void* block = MEM_ALLOC(8);
 
     // Retrieve the header pointer, then corrupt its first magic byte
     mem_block_header_t* header = validate_and_get_header(block);
@@ -474,5 +418,5 @@ ZTEST(mem_internal, test_validate_corrupted_magic)
 
     // Restore magic so the block can be freed cleanly
     header->magic[0] = saved;
-    MEM_UNREF(&block);
+    MEM_UNREF(block);
 }

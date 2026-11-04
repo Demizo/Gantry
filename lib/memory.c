@@ -221,27 +221,15 @@ static void watermark_work_handler(struct k_work* work)
 //* Public Function Definitions
 //**********************************************************
 
-int mem_alloc(size_t size, void** block_ptr)
+void* mem_alloc(size_t size)
 {
-    int ret = SUCCESS;
+    void* slab_block = NULL;
     void* block = NULL;
-
-    if (block_ptr == NULL)
-    {
-        LOG_ERR("NULL pointer provided");
-        return -EINVAL;
-    }
-
-    if (*block_ptr != NULL)
-    {
-        LOG_ERR("Block pointer to populate is not NULL");
-        return -ENOTEMPTY;
-    }
 
     if (size == 0)
     {
         LOG_ERR("Requested an empty block");
-        return -EINVAL;
+        return NULL;
     }
 
     // The total size must include room for the block header alongside the
@@ -265,7 +253,7 @@ int mem_alloc(size_t size, void** block_ptr)
                     // No more pools to check
                     LOG_ERR("No memory blocks found for size %zu", size);
                     irq_unlock(key);
-                    return -ENOMEM;
+                    return NULL;
                 }
                 else
                 {
@@ -275,16 +263,16 @@ int mem_alloc(size_t size, void** block_ptr)
             }
 
             // Allocate block
-            ret = k_mem_slab_alloc(pool, &block, K_NO_WAIT);
+            int ret = k_mem_slab_alloc(pool, &slab_block, K_NO_WAIT);
             if (ret)
             {
                 irq_unlock(key);
                 LOG_WRN("Failed to allocate from pool %d: %d", pool_size, ret);
-                return -ENOMEM;
+                return NULL;
             }
 
             // Initialize block
-            mem_block_header_t* header = (mem_block_header_t*)block;
+            mem_block_header_t* header = (mem_block_header_t*)slab_block;
             memcpy(header->magic, magic, sizeof(magic));
             header->pool = pool_size;
 #ifdef CONFIG_MEM_TRACE
@@ -292,12 +280,12 @@ int mem_alloc(size_t size, void** block_ptr)
 #endif
             header->ref_count = 1;
 
-            *block_ptr = header_to_block(block);
-            PASS_OWNERSHIP(block);
+            block = header_to_block(slab_block);
+            PASS_OWNERSHIP(slab_block);
 
 #ifdef CONFIG_MEM_TRACE
             LOG_DBG(
-                "Allocated %zu bytes from pool %d, block: %p, [%s:%d]: %s", size, pool_size, *block_ptr,
+                "Allocated %zu bytes from pool %d, block: %p, [%s:%d]: %s", size, pool_size, block,
                 g_current_mem_trace.file ? g_current_mem_trace.file : "unknown", g_current_mem_trace.line,
                 g_current_mem_trace.func ? g_current_mem_trace.func : "unknown");
 #endif
@@ -326,14 +314,14 @@ int mem_alloc(size_t size, void** block_ptr)
             {
                 LOG_ERR("Requested size %zu exceeds the maximum block size", size);
                 irq_unlock(key);
-                return -EINVAL;
+                return NULL;
             }
         }
     }
 
     irq_unlock(key);
 
-    return SUCCESS;
+    return block;
 }
 
 void mem_ref(void* block)
@@ -356,17 +344,12 @@ void mem_ref(void* block)
     irq_unlock(key);
 }
 
-void mem_unref(void** block_ptr) { mem_unref_with(block_ptr, NULL); }
+void mem_unref(void* block) { mem_unref_with(block, NULL); }
 
-void mem_unref_with(void** block_ptr, mem_on_free_t on_free)
+void mem_unref_with(void* block, mem_on_free_t on_free)
 {
-    ASSERT(block_ptr != NULL, "Invalid memory block");
-
-    void* block = *block_ptr;
     if (block == NULL)
     {
-        // Assume that the data is already freed
-        PASS_OWNERSHIP(block_ptr);
         return;
     }
 
@@ -376,7 +359,6 @@ void mem_unref_with(void** block_ptr, mem_on_free_t on_free)
     ASSERT(((header != NULL) && header->ref_count > 0), "Invalid memory block");
 
     header->ref_count--;
-    PASS_OWNERSHIP(block_ptr);
 
     if (header->ref_count > 0)
     {
@@ -387,6 +369,7 @@ void mem_unref_with(void** block_ptr, mem_on_free_t on_free)
             g_current_mem_trace.line);
 #endif
         irq_unlock(key);
+        PASS_OWNERSHIP(block);
         return;
     }
 
@@ -403,8 +386,10 @@ void mem_unref_with(void** block_ptr, mem_on_free_t on_free)
         "Freed block %p, allocated by %s [%s:%d]", block, header->func ? header->func : "unknown",
         g_current_mem_trace.file ? g_current_mem_trace.file : "unknown", g_current_mem_trace.line);
 #endif
+    // A later ref or unref of the freed block then fails validation
+    memset(header->magic, 0, sizeof(header->magic));
     k_mem_slab_free(mem_pools[header->pool], header);
-    *block_ptr = NULL;
+    PASS_OWNERSHIP(block);
 }
 
 uint8_t mem_get_pool_count(void) { return CONFIG_MEM_POOL_COUNT; }

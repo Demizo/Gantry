@@ -68,21 +68,20 @@ static void release_event(void* block)
 
 int event_alloc(const event_type_t* type, size_t payload_size, event_t** event_ptr)
 {
-    int ret = SUCCESS;
-
     // Account for event header size in total size
     size_t total_size = sizeof(event_t) + payload_size;
-    ret = mem_alloc(total_size, (void**)event_ptr);
-    if (ret)
+    event_t* event = mem_alloc(total_size);
+    if (event == NULL)
     {
-        LOG_ERR("Failed to allocate event: %d", ret);
-        return ret;
+        LOG_ERR("Failed to allocate event");
+        return -ENOMEM;
     }
 
-    event_init(*event_ptr, type, payload_size);
+    event_init(event, type, payload_size);
 
     LOG_DBG("Event allocated: type: %d, payload size: %zu", type->id, payload_size);
 
+    *event_ptr = event;
     return SUCCESS;
 }
 
@@ -108,7 +107,6 @@ void event_unref(event_t** event)
     event_t* current = NULL;
     event_t* next = NULL;
     int chain_length = 0;
-    bool head_freed = false;
 
     // Iterate over linked events, decrementing the reference count
     current = *event;
@@ -118,22 +116,11 @@ void event_unref(event_t** event)
         // Get the linked event first in case the block is freed
         next = current->next_event;
 
-        void** current_block = (void**)&current;
-        mem_unref_with(current_block, release_event);
-
-        if (chain_length == 0)
-        {
-            head_freed = (current == NULL);
-        }
+        mem_unref_with(current, release_event);
 
         current = next;
 
         chain_length++;
-    }
-
-    if (head_freed)
-    {
-        *event = NULL;
     }
 
     LOG_DBG("Decremented reference count for event");

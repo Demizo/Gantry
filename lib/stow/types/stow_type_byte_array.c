@@ -84,24 +84,24 @@ static int set(void* dest, data_value_t value)
 
 static int get(void* src, data_value_t* out_value)
 {
-    int ret = SUCCESS;
     buffer_t* current_value = (buffer_t*)src;
     uint16_t len = current_value->len;
 
-    void* buffer_block = NULL;
-    ret = mem_alloc(sizeof(buffer_t) + len, &buffer_block);
-    if (ret == SUCCESS)
+    void* buffer_block = mem_alloc(sizeof(buffer_t) + len);
+    if (buffer_block == NULL)
     {
-        buffer_t* buffer = (buffer_t*)buffer_block;
-        buffer->len = len;
-        memcpy(buffer->buf, current_value->buf, len);
-
-        out_value->type = STOW_ITEM_TYPE_BYTE_ARRAY;
-        out_value->data.buffer_value = buffer_block;
+        return -ENOMEM;
     }
 
+    buffer_t* buffer = (buffer_t*)buffer_block;
+    buffer->len = len;
+    memcpy(buffer->buf, current_value->buf, len);
+
+    out_value->type = STOW_ITEM_TYPE_BYTE_ARRAY;
+    out_value->data.buffer_value = buffer_block;
+
     PASS_OWNERSHIP(buffer_block);
-    return ret;
+    return SUCCESS;
 }
 
 static void release(data_value_t* value)
@@ -110,7 +110,7 @@ static void release(data_value_t* value)
     if (value->data.buffer_value == NULL) return;
 
     void* buffer_block = value->data.buffer_value;
-    mem_unref(&buffer_block);
+    mem_unref(buffer_block);
 }
 
 static int encode(zcbor_state_t* encoder, data_value_t value)
@@ -137,11 +137,10 @@ static int decode(zcbor_state_t* decoder, data_value_t* out_value)
         return -EBADMSG;
     }
 
-    void* new_buffer_block = NULL;
-    int ret = mem_alloc(sizeof(buffer_t) + str.len, &new_buffer_block);
-    if (ret != SUCCESS)
+    void* new_buffer_block = mem_alloc(sizeof(buffer_t) + str.len);
+    if (new_buffer_block == NULL)
     {
-        return ret;
+        return -ENOMEM;
     }
 
     buffer_t* new_buffer = (buffer_t*)new_buffer_block;

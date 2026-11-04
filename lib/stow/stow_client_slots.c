@@ -129,7 +129,7 @@ static void detach_slot(struct stow_client_peer* peer, struct slot* slot, void**
  */
 static void release_detached(struct stow_client_peer* peer, void* ids, event_t* event)
 {
-    MEM_UNREF(&ids);
+    MEM_UNREF(ids);
     EVENT_UNREF(&event);
     k_sem_give(&peer->slot_free);
 }

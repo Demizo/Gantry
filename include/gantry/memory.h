@@ -126,24 +126,19 @@ typedef void (*mem_on_free_t)(void* block);
  * filled in.
  *
  * @param[in] size The requested buffer size in bytes
- * @param[out] block_ptr Pointer to be populated with the address of memory block. This pointer must point to a NULL
- * pointer when this function is called. It is only populated when the allocation succeeds.
  *
- * @return SUCCESS when the allocation is successful.
- * @return -EINVAL the provided pointer was NULL, a size of 0 was requested, or the requested size was larger than the
- * maximum block size.
- * @return -ENOTEMPTY the block pointer was not pointing to a NULL pointer.
- * @return -ENOMEM No blocks were available that could fit the requested size.
- * @acquires memory block_ptr on-success
+ * @return The block, with a reference count of 1, or NULL when the size is 0, larger than the maximum block size, or
+ * no block that fits is free
+ * @acquires memory return on-non-null
  */
-int mem_alloc(size_t size, void** block_ptr);
+void* mem_alloc(size_t size);
 
 /**
  * @brief Convenience macro for @ref mem_alloc with memory tracing
  *
- * @acquires memory data on-success
+ * @acquires memory return on-non-null
  */
-#define MEM_ALLOC(size, data) TRACE_WRAP(mem_alloc(size, data))
+#define MEM_ALLOC(size) TRACE_WRAP(mem_alloc(size))
 
 /**
  * @brief Increment the reference count of a memory block
@@ -164,19 +159,18 @@ void mem_ref(void* block);
 #define MEM_REF(data) TRACE_WRAP_VOID(mem_ref(data))
 
 /**
- * @brief Dencrement the reference count of a memory block
+ * @brief Decrement the reference count of a memory block
+ *
+ * @details The last reference frees the block. A freed block fails validation, so referencing or releasing it again
+ * asserts until it is allocated again.
  *
  * @note It is recommended that you always use the MEM_UNREF macro which calls this function with the debug
  * information filled in.
  *
- * @note If block_ptr already points to a NULL pointer, this function will assume that the block was already freed and
- * do nothing.
- *
- * @param[in,out] block_ptr A pointer to the memory block pointer to be dereferenced. If the reference count reaches 0,
- * the block pointer will be set to NULL.
- * @releases memory block_ptr
+ * @param[in] block The memory block to be dereferenced, NULL does nothing
+ * @releases memory block
  */
-void mem_unref(void** block_ptr);
+void mem_unref(void* block);
 
 /**
  * @brief Convenience macro for @ref mem_unref with memory tracing
@@ -191,15 +185,11 @@ void mem_unref(void** block_ptr);
  * @details The decrement and the decision that it released the last reference are one atomic step, so @p on_free runs
  * exactly once however the holders interleave. It runs outside the IRQ lock, then the block is freed.
  *
- * @note If block_ptr already points to a NULL pointer, this function will assume that the block was already freed and
- * do nothing.
- *
- * @param[in,out] block_ptr A pointer to the memory block pointer to be dereferenced. If the reference count reaches 0,
- * the block pointer will be set to NULL.
+ * @param[in] block The memory block to be dereferenced, NULL does nothing
  * @param[in] on_free Called with the block when the reference count reaches 0, can be NULL
- * @releases memory block_ptr
+ * @releases memory block
  */
-void mem_unref_with(void** block_ptr, mem_on_free_t on_free);
+void mem_unref_with(void* block, mem_on_free_t on_free);
 
 /**
  * @brief Get the number of active memory pools

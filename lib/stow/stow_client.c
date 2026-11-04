@@ -246,7 +246,7 @@ static int check_available(struct stow_client_peer* peer, const struct request* 
  */
 static void abandon_request(struct stow_client_peer* peer, void* ids, event_t* result, bool waited)
 {
-    MEM_UNREF(&ids);
+    MEM_UNREF(ids);
     EVENT_UNREF(&result);
     if (waited)
     {
@@ -298,7 +298,8 @@ static int request(
     void* ids_copy = NULL;
     if (req->code == STOW_MSG_GET)
     {
-        if (MEM_ALLOC(req->count * sizeof(uint16_t), &ids_copy) != SUCCESS)
+        ids_copy = MEM_ALLOC(req->count * sizeof(uint16_t));
+        if (ids_copy == NULL)
         {
             EVENT_UNREF(&result);
             return -ENOBUFS;
@@ -584,8 +585,8 @@ static int accept_peer(struct stow_session* session)
         return -EINVAL;
     }
 
-    void* items = NULL;
-    if (MEM_ALLOC(client->schema->item_count * sizeof(struct item_state), &items) != SUCCESS)
+    void* items = MEM_ALLOC(client->schema->item_count * sizeof(struct item_state));
+    if (items == NULL)
     {
         return -ENOMEM;
     }
@@ -723,7 +724,7 @@ static void free_items(struct stow_session* session)
     struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
     void* items = peer->items;
     peer->items = NULL;
-    MEM_UNREF(&items);
+    MEM_UNREF(items);
 }
 
 static int start_client(void)

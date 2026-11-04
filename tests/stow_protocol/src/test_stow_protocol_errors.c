@@ -68,20 +68,20 @@ ZTEST(stow_protocol_errors, test_set_allocation_failure_returns_out_of_memory)
 
     void* blocks[256] = { 0 };
     size_t block_count = 0;
-    while (block_count < ARRAY_SIZE(blocks) && mem_alloc(1, &blocks[block_count]) == 0)
+    while (block_count < ARRAY_SIZE(blocks) && (blocks[block_count] = mem_alloc(1)) != NULL)
     {
         block_count++;
     }
     zassert_true(block_count < ARRAY_SIZE(blocks), "memory pools were not exhausted");
     zassert_true(block_count >= 1);
-    mem_unref(&blocks[--block_count]);
+    mem_unref(blocks[--block_count]);
 
     zassert_equal(test_submit_rx(SESSION_ID, req, len), 0);
     struct test_capture cap = test_await_tx(K_SECONDS(1));
 
     for (size_t i = 0; i < block_count; i++)
     {
-        mem_unref(&blocks[i]);
+        mem_unref(blocks[i]);
     }
 
     zassert_not_null(cap.buf);

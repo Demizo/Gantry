@@ -582,8 +582,6 @@ int stow_subscribe_external(stow_role_t roles, enum stow_item_id id, struct stow
 
 int stow_subscribe(enum stow_item_id id, struct stow_subscription* subscription)
 {
-    int ret = SUCCESS;
-
     uint32_t key = irq_lock();
 
     // Ensure the subscription is not already in the list to prevent duplicates
@@ -606,11 +604,10 @@ int stow_subscribe(enum stow_item_id id, struct stow_subscription* subscription)
     }
 
     // Create subscriber node
-    void* current_node_block = NULL;
-    ret = MEM_ALLOC(sizeof(struct stow_subscriber_node), &current_node_block);
-    if (ret != SUCCESS)
+    void* current_node_block = MEM_ALLOC(sizeof(struct stow_subscriber_node));
+    if (current_node_block == NULL)
     {
-        LOG_ERR("Failed to allocate subscription node for item id: %d (%d)", id, ret);
+        LOG_ERR("Failed to allocate subscription node for item id: %d", id);
         irq_unlock(key);
         return -ENOMEM;
     }
@@ -662,8 +659,7 @@ int stow_unsubscribe(enum stow_item_id id, struct stow_subscription* subscriptio
     irq_unlock(key);
 
     // Free the subscription node
-    void* matching_node_block = (void*)matching_node;
-    MEM_UNREF(&matching_node_block);
+    MEM_UNREF(matching_node);
 
     LOG_DBG("Unsubscribed from item id: %d (%s)", id, g_stow_const_metadata[id].name);
     return SUCCESS;

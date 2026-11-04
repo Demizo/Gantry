@@ -120,9 +120,22 @@ def test_breaking_a_release_promise_is_reported(tmp_path, library_annotations):
     )
 
 
+def test_discarding_an_allocation_is_reported(tmp_path, library_annotations):
+    findings = _check_mutated(
+        tmp_path,
+        library_annotations,
+        LIB / "stow" / "stow_client_verify.c",
+        "void* expected = MEM_ALLOC(len);",
+        "MEM_ALLOC(len);",
+    )
+
+    assert any("MEM_ALLOC" in f.text and "must be assigned" in f.text for f in findings)
+
+
 def test_allocating_over_a_held_block_is_reported(tmp_path, library_annotations):
     alloc = (
-        "    if (MEM_ALLOC(client->schema->item_count * sizeof(struct item_state), &items) != SUCCESS)\n"
+        "items = MEM_ALLOC(client->schema->item_count * sizeof(struct item_state));\n"
+        "    if (items == NULL)\n"
         "    {\n"
         "        return -ENOMEM;\n"
         "    }\n"
@@ -131,8 +144,8 @@ def test_allocating_over_a_held_block_is_reported(tmp_path, library_annotations)
         tmp_path,
         library_annotations,
         LIB / "stow" / "stow_client.c",
-        alloc,
-        alloc + alloc,
+        f"void* {alloc}",
+        f"void* {alloc}    {alloc}",
     )
 
     assert any(

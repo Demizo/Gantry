@@ -94,25 +94,6 @@ ZTEST(event_alloc, test_alloc_payload_is_writable)
     EVENT_UNREF(&event);
 }
 
-ZTEST(event_alloc, test_alloc_null_event_ptr)
-{
-    int ret = EVENT_ALLOC(&test_event_no_free, 0, NULL);
-    zassert_equal(ret, -EINVAL);
-}
-
-ZTEST(event_alloc, test_alloc_non_null_event_ptr)
-{
-    event_t* event = NULL;
-    EVENT_ALLOC(&test_event_no_free, 0, &event);
-    zassert_not_null(event);
-
-    // event now points to a live event; the pointer must be NULL before allocating into it
-    int ret = EVENT_ALLOC(&test_event_no_free, 0, &event);
-    zassert_equal(ret, -ENOTEMPTY);
-
-    EVENT_UNREF(&event);
-}
-
 ZTEST(event_alloc, test_alloc_pool_exhausted)
 {
     event_t* events[32] = { 0 };
@@ -154,33 +135,6 @@ ZTEST(event_ref_unref, test_unref_frees_at_zero)
 
     mem_get_pool_usage(0, &used_after, &total);
     zassert_equal(used_after, used_before - 1);
-}
-
-ZTEST(event_ref_unref, test_unref_nulls_pointer_on_final_release)
-{
-    event_t* event = NULL;
-    EVENT_ALLOC(&test_event_no_free, 0, &event);
-
-    EVENT_UNREF(&event);
-
-    zassert_is_null(event, "event pointer is not null after released");
-}
-
-ZTEST(event_ref_unref, test_unref_keeps_event_while_references_remain)
-{
-    event_t* event = NULL;
-    EVENT_ALLOC(&test_event_no_free, 0, &event);
-    EVENT_REF(event);
-    uint32_t blocks = blocks_in_use();
-
-    EVENT_UNREF(&event);
-
-    zassert_not_null(event, "event pointer should not be nullified until release");
-    zassert_equal(blocks_in_use(), blocks);
-
-    EVENT_UNREF(&event);
-    zassert_is_null(event);
-    zassert_equal(blocks_in_use(), blocks - 1);
 }
 
 ZTEST(event_ref_unref, test_unref_null_ptr_no_op)
@@ -306,7 +260,6 @@ ZTEST(event_link, test_ref_and_unref_cover_every_linked_event)
 
     EVENT_UNREF(&head);
 
-    zassert_not_null(head, "chain must survive a release that isn't the last reference");
     zassert_equal(blocks_in_use(), blocks);
 
     EVENT_UNREF(&head);
@@ -328,7 +281,6 @@ ZTEST(event_link, test_unref_frees_whole_chain_when_all_reach_zero)
 
     mem_get_pool_usage(0, &used_after, &total);
     zassert_equal(used_after, used_before - 2);
-    zassert_is_null(head);
 }
 
 ZTEST(event_link, test_on_free_called_for_each_linked_event_reaching_zero)

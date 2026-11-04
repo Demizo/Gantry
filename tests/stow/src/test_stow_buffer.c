@@ -58,7 +58,7 @@ ZTEST(stow_buffer, test_set_reports_allocation_failure)
 
     void* blocks[256] = { 0 };
     size_t block_count = 0;
-    while (block_count < ARRAY_SIZE(blocks) && mem_alloc(1, &blocks[block_count]) == 0)
+    while (block_count < ARRAY_SIZE(blocks) && (blocks[block_count] = mem_alloc(1)) != NULL)
     {
         block_count++;
     }
@@ -68,7 +68,7 @@ ZTEST(stow_buffer, test_set_reports_allocation_failure)
 
     for (size_t i = 0; i < block_count; i++)
     {
-        mem_unref(&blocks[i]);
+        mem_unref(blocks[i]);
     }
 
     zassert_equal(ret, -ENOMEM, "expected -ENOMEM, got %d", ret);

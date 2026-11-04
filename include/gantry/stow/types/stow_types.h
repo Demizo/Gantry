@@ -252,7 +252,7 @@ struct stow_item_const_metadata
 //**********************************************************
 
 /**
- * @brief The @ref stow_item_interface ref of values held in a memory block, such as strings, buffers and structs
+ * @brief The @ref stow_item_interface ref of values held in a memory block, such as strings and buffers
  *
  * @param value Value whose block gains a reference, or that holds NULL
  */

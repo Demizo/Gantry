@@ -82,22 +82,22 @@ static int set(void* dest, data_value_t value)
 
 static int get(void* src, data_value_t* out_value)
 {
-    int ret = SUCCESS;
     // SAFETY: The source will only ever contain a validated string which ensures it is terminated.
     uint16_t len = strlen((const char*)src) + 1;
 
-    void* string_block = NULL;
-    ret = mem_alloc(len, &string_block);
-    if (ret == SUCCESS)
+    void* string_block = mem_alloc(len);
+    if (string_block == NULL)
     {
-        memcpy(string_block, src, len);
-
-        out_value->type = STOW_ITEM_TYPE_STRING;
-        out_value->data.string_value = string_block;
+        return -ENOMEM;
     }
 
+    memcpy(string_block, src, len);
+
+    out_value->type = STOW_ITEM_TYPE_STRING;
+    out_value->data.string_value = string_block;
+
     PASS_OWNERSHIP(string_block);
-    return ret;
+    return SUCCESS;
 }
 
 static void release(data_value_t* value)
@@ -106,7 +106,7 @@ static void release(data_value_t* value)
     if (value->data.string_value == NULL) return;
 
     void* string_block = value->data.string_value;
-    mem_unref(&string_block);
+    mem_unref(string_block);
 }
 
 static int encode(zcbor_state_t* encoder, data_value_t value)
@@ -134,11 +134,10 @@ static int decode(zcbor_state_t* decoder, data_value_t* out_value)
         return -EBADMSG;
     }
 
-    void* string_block = NULL;
-    int ret = mem_alloc(str.len + 1, &string_block);
-    if (ret != SUCCESS)
+    void* string_block = mem_alloc(str.len + 1);
+    if (string_block == NULL)
     {
-        return ret;
+        return -ENOMEM;
     }
 
     memcpy((char*)string_block, str.value, str.len);

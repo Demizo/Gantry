@@ -80,8 +80,8 @@ ZTEST(stow_client_loopback, test_string_bytes_and_buffer_round_trip)
             peer, PEER_ID_LABEL, (data_value_t){ .type = STOW_ITEM_TYPE_STRING, .data.string_value = "remote" }),
         0);
 
-    buffer_t* code = NULL;
-    zassert_equal(mem_alloc(sizeof(buffer_t) + 4, (void**)&code), 0);
+    buffer_t* code = mem_alloc(sizeof(buffer_t) + 4);
+    zassert_not_null(code);
     code->len = 4;
     memcpy(code->buf, "\x0A\x0B\x0C\x0D", 4);
     zassert_equal(
@@ -92,8 +92,7 @@ ZTEST(stow_client_loopback, test_string_bytes_and_buffer_round_trip)
         stow_client_set_one(
             peer, PEER_ID_BLOB, (data_value_t){ .type = STOW_ITEM_TYPE_BUFFER, .data.buffer_value = code }),
         0);
-    void* block = code;
-    mem_unref(&block);
+    mem_unref(code);
 
     struct stow_client_value value;
     zassert_equal(stow_client_get_one(peer, PEER_ID_LABEL, &value), 0);
@@ -240,8 +239,8 @@ ZTEST(stow_client_loopback, test_peer_errors_are_passed_through)
 
 ZTEST(stow_client_loopback, test_requests_beyond_the_peer_limits_fail)
 {
-    buffer_t* blob = NULL;
-    zassert_equal(mem_alloc(sizeof(buffer_t) + TEST_BUF_SIZE / 2, (void**)&blob), 0);
+    buffer_t* blob = mem_alloc(sizeof(buffer_t) + TEST_BUF_SIZE / 2);
+    zassert_not_null(blob);
     blob->len = TEST_BUF_SIZE / 2;
     memset(blob->buf, 0x5A, blob->len);
 
@@ -252,8 +251,7 @@ ZTEST(stow_client_loopback, test_requests_beyond_the_peer_limits_fail)
     };
     zassert_equal(stow_client_set(peer, ids, values, 2), -EMSGSIZE);
     zassert_equal(stow_client_set(peer, ids, values, 1), 0);
-    void* block = blob;
-    mem_unref(&block);
+    mem_unref(blob);
 
     struct stow_client_value got[2];
     zassert_equal(stow_client_get(peer, ids, 2, got), -E2BIG);

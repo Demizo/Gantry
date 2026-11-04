@@ -74,15 +74,13 @@ static bool is_equal(data_value_t a, data_value_t b)
 static int set(void* dest, data_value_t value)
 {
     ASSERT(value.type == STOW_ITEM_TYPE_BUFFER, "Unexpected value type");
-    int ret = SUCCESS;
     buffer_t* buffer = value.data.buffer_value;
 
     // Create new buffer block
-    void* new_buffer_block = NULL;
-    ret = mem_alloc(sizeof(buffer_t) + buffer->len, &new_buffer_block);
-    if (ret != SUCCESS)
+    void* new_buffer_block = mem_alloc(sizeof(buffer_t) + buffer->len);
+    if (new_buffer_block == NULL)
     {
-        return ret;
+        return -ENOMEM;
     }
 
     // Copy over buffer
@@ -92,7 +90,7 @@ static int set(void* dest, data_value_t value)
 
     // Unreference old buffer block
     void* old_buffer_block = *(void**)dest;
-    mem_unref(&old_buffer_block);
+    mem_unref(old_buffer_block);
 
     // Set item to new buffer
     *(buffer_t**)(dest) = (buffer_t*)new_buffer_block;
@@ -118,7 +116,7 @@ static void release(data_value_t* value)
     if (value->data.buffer_value == NULL) return;
 
     void* buffer_block = value->data.buffer_value;
-    mem_unref(&buffer_block);
+    mem_unref(buffer_block);
 }
 
 static int encode(zcbor_state_t* encoder, data_value_t value)
@@ -145,11 +143,10 @@ static int decode(zcbor_state_t* decoder, data_value_t* out_value)
         return -EBADMSG;
     }
 
-    void* new_buffer_block = NULL;
-    int ret = mem_alloc(sizeof(buffer_t) + str.len, &new_buffer_block);
-    if (ret != SUCCESS)
+    void* new_buffer_block = mem_alloc(sizeof(buffer_t) + str.len);
+    if (new_buffer_block == NULL)
     {
-        return ret;
+        return -ENOMEM;
     }
 
     buffer_t* new_buffer = (buffer_t*)new_buffer_block;

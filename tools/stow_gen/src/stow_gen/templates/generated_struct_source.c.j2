@@ -51,6 +51,7 @@ static bool validate(const union stow_constraints* constraints, data_value_t val
 static bool is_equal(data_value_t a, data_value_t b);
 static int set(void* dest, data_value_t value);
 static int get(void* src, data_value_t* out_value);
+static void ref(data_value_t* value);
 static void release(data_value_t* value);
 static int encode(zcbor_state_t* encoder, data_value_t value);
 static int decode(zcbor_state_t* decoder, data_value_t* out_value);
@@ -148,11 +149,10 @@ static int set(void* dest, data_value_t value)
     {{ struct.c_type }}* src = ({{ struct.c_type }}*)value.data.raw_value;
 
     // Allocate new struct block
-    void* new_block = NULL;
-    int ret = mem_alloc(sizeof({{ struct.c_type }}), &new_block);
-    if (ret != SUCCESS)
+    void* new_block = mem_alloc(sizeof({{ struct.c_type }}));
+    if (new_block == NULL)
     {
-        return ret;
+        return -ENOMEM;
     }
 
     {{ struct.c_type }}* new_struct = ({{ struct.c_type }}*)new_block;
@@ -162,7 +162,7 @@ static int set(void* dest, data_value_t value)
     // Copy {{ field.name }}
     {
         data_value_t fval = { .type = {{ field.c_type_enum }}, .data.{{ field.data_member }} = {{ field.data_member_cast }}src->{{ field.snake_name }} };
-        ret = {{ field.interface_sym }}.set((void*)&(new_struct->{{ field.snake_name }}), fval);
+        int ret = {{ field.interface_sym }}.set((void*)&(new_struct->{{ field.snake_name }}), fval);
         if (ret != SUCCESS)
         {
             data_value_t partial_value = { .type = STOW_ITEM_TYPE_STRUCT, .data.raw_value = new_block };
@@ -188,14 +188,28 @@ static int set(void* dest, data_value_t value)
 
 static int get(void* src, data_value_t* out_value)
 {
-    {{ struct.c_type }}* current = *({{ struct.c_type }}**)src;
-
-    mem_ref(current);
     out_value->type = STOW_ITEM_TYPE_STRUCT;
-    out_value->data.raw_value = current;
+    out_value->data.raw_value = *({{ struct.c_type }}**)src;
+    ref(out_value);
 
-    PASS_OWNERSHIP(current);
     return SUCCESS;
+}
+
+{% set nested = struct.fields | selectattr('type', 'in', ['STRUCT', 'BUFFER']) | list %}
+// Each reference to a struct holds one reference to each of its nested values
+static void ref(data_value_t* value)
+{
+    ASSERT(value->type == STOW_ITEM_TYPE_STRUCT, "Unexpected value type");
+    if (value->data.raw_value == NULL) return;
+
+    {{ struct.c_type }}* struct_value = ({{ struct.c_type }}*)value->data.raw_value;
+    mem_ref(struct_value);
+    PASS_OWNERSHIP(struct_value);
+    {% for field in nested %}
+    data_value_t nested_{{ field.snake_name }} = { .type = {{ field.c_type_enum }}, .data.{{ field.data_member }} = {{ field.data_member_cast }}struct_value->{{ field.snake_name }} };
+    {{ field.interface_sym }}.ref(&nested_{{ field.snake_name }});
+    PASS_OWNERSHIP(nested_{{ field.snake_name }});
+    {% endfor %}
 }
 
 static void release(data_value_t* value)
@@ -204,22 +218,12 @@ static void release(data_value_t* value)
     // Release may be called when a decode fails when partially complete. For this reason release must gracefully handle NULL for the data value.
     if (value->data.raw_value == NULL) return;
 
-    {{ struct.c_type }}* s = ({{ struct.c_type }}*)value->data.raw_value;
-    {% set nested = struct.fields | selectattr('type', 'in', ['STRUCT', 'BUFFER']) | list %}
+    {{ struct.c_type }}* struct_value = ({{ struct.c_type }}*)value->data.raw_value;
     {% for field in nested %}
-    data_value_t nested_{{ field.snake_name }} = { .type = {{ field.c_type_enum }}, .data.{{ field.data_member }} = {{ field.data_member_cast }}s->{{ field.snake_name }} };
+    data_value_t nested_{{ field.snake_name }} = { .type = {{ field.c_type_enum }}, .data.{{ field.data_member }} = {{ field.data_member_cast }}struct_value->{{ field.snake_name }} };
+    {{ field.interface_sym }}.release(&nested_{{ field.snake_name }});
     {% endfor %}
-
-    void* s_ptr = s;
-    mem_unref(&s_ptr);
-    {% if nested %}
-    if (s_ptr == NULL)
-    {
-        {% for field in nested %}
-        {{ field.interface_sym }}.release(&nested_{{ field.snake_name }});
-        {% endfor %}
-    }
-    {% endif %}
+    mem_unref(struct_value);
 }
 
 static int encode(zcbor_state_t* encoder, data_value_t value)
@@ -251,13 +255,13 @@ static int decode(zcbor_state_t* decoder, data_value_t* out_value)
         return -EBADMSG;
     }
 
-    void* new_block = NULL;
-    int ret = mem_alloc(sizeof({{ struct.c_type }}), &new_block);
-    if (ret != SUCCESS)
+    void* new_block = mem_alloc(sizeof({{ struct.c_type }}));
+    if (new_block == NULL)
     {
-        return ret;
+        return -ENOMEM;
     }
 
+    int ret = SUCCESS;
     {{ struct.c_type }}* new_struct = ({{ struct.c_type }}*)new_block;
     // Zero all fields. If the decode fails release will be called. In this case, fields that have not been populated will be NULL.
     // Release can be called on NULL data values.
@@ -344,7 +348,7 @@ const struct stow_item_interface {{ struct.interface_sym }} = {
     .is_equal = is_equal,
     .set = set,
     .get = get,
-    .ref = stow_value_ref_block,
+    .ref = ref,
     .release = release,
     .decode = decode,
     .encode = encode,
