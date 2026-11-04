@@ -10,19 +10,22 @@ Gantry's memory model is based around referenced counted blocks of memory. Memor
 Usage
 =====
 
-Memory can be allocated using :any:`MEM_ALLOC`. A pointer must be provided that will be populated with a block pointer assuming one is available. The provided pointer must be ``NULL`` to prevent the caller from accidentally overwriting data.
+Memory can be allocated using :any:`MEM_ALLOC`, which returns a block, or ``NULL`` (see :any:`mem_alloc`).
 
-When successful, the caller is provided a block with a reference count of one. To increment the reference count use :any:`MEM_REF`. Likewise, :any:`MEM_UNREF` decrements the reference count. Once the reference count reaches zero, the block is freed and available for future allocations. When a block is freed, the pointer provided by the caller is set to ``NULL``. It is okay to call :any:`MEM_UNREF` on a block that has already been freed (the provided block pointer points to ``NULL``).
+The caller is provided a block with a reference count of one. To increment the reference count use :any:`MEM_REF`. Likewise, :any:`MEM_UNREF` decrements the reference count. Once the reference count reaches zero, the block is freed and available for future allocations. Calling :any:`MEM_UNREF` with ``NULL`` does nothing.
 
 .. code-block:: c
 
-   void* buf = NULL;
-   MEM_ALLOC(64, &buf);  // allocate; ref count starts at 1
+   void* buf = MEM_ALLOC(64);  // allocate; ref count starts at 1
+   if (buf == NULL)
+   {
+       return -ENOMEM;
+   }
 
-   MEM_REF(buf);         // share with another owner; ref count = 2
+   MEM_REF(buf);               // share with another owner; ref count = 2
 
-   MEM_UNREF(&buf);      // release; ref count = 1, buf unchanged
-   MEM_UNREF(&buf);      // release; ref count = 0, buf freed and set to NULL
+   MEM_UNREF(buf);             // release; ref count = 1
+   MEM_UNREF(buf);             // release; ref count = 0, buf freed
 
 While the direct functions like :any:`mem_alloc` can be used, the macros are recommended as they allow for tracing the source of memory operations when memory tracing is enabled. If you are writing a wrapper around the memory manager, you may want to use the direct function calls instead. See :ref:`mem-tracing` for more information.
 
@@ -90,13 +93,12 @@ If you are writing a helper function to wrap memory allocation, you might want t
 
 .. code-block:: c
 
-   int alloc_helper(void** block) {
-      return mem_alloc(42, block);
+   void* alloc_helper(void) {
+      return mem_alloc(42);
    }
 
    void foo() {
-      void* block = NULL;
-      TRACE_WRAP(alloc_helper(&block));
+      void* block = TRACE_WRAP(alloc_helper());
       // `foo` is tracked as the allocator of `block`
    }
 

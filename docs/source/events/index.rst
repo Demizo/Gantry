@@ -16,15 +16,18 @@ Events are allocated in memory blocks. Events can be referenced counted. They ar
 
 .. code-block:: c
 
-   event_t* event = NULL;
-   EVENT_ALLOC(&my_event_type, sizeof(struct my_payload), &event);
+   event_t* event = EVENT_ALLOC(&my_event_type, sizeof(struct my_payload));
+   if (event == NULL)
+   {
+       return -ENOMEM;
+   }
 
    struct my_payload* payload = (struct my_payload*)event->data.buf;
    payload->value = 123;
 
    EVENT_REF(event); // Increment reference count
-   EVENT_UNREF(&event); // Decrement reference count
-   EVENT_UNREF(&event); // Free
+   EVENT_UNREF(event); // Decrement reference count
+   EVENT_UNREF(event); // Free
 
 Events follow the same memory management rules that apply to memory blocks, see :ref:`mem-leak-detection`.
 
@@ -60,7 +63,8 @@ If the payload contains a reference-counted data, define an ``on_free`` callback
    void my_on_free(event_t* event)
    {
        struct my_payload* payload = (struct my_payload*)event->data.buf;
-       MEM_UNREF(&payload->data_block);
+       void* data_block = payload->data_block;
+       MEM_UNREF(data_block);
    }
 
    DEFINE_EVENT_TYPE(42, my_event_type, my_on_free);

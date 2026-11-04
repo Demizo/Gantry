@@ -27,11 +27,11 @@ What a function acquires or releases is declared with tags in the doc comment di
 
 .. code-block:: c
 
-    /** @acquires memory block_ptr on-success */
-    int mem_alloc(size_t size, void** block_ptr);
+    /** @acquires memory return on-non-null */
+    void* mem_alloc(size_t size);
 
-    /** @releases memory block_ptr */
-    void mem_unref(void** block_ptr);
+    /** @releases memory block */
+    void mem_unref(void* block);
 
 ``@acquires <class> <target> [on-success | on-non-null]``
     Calling the function acquires a resource of the given class.
@@ -45,12 +45,12 @@ Most allocations only acquire when they succeed. ``on-success`` means success is
 
 .. code-block:: c
 
-    void* buf = NULL;
-    if (MEM_ALLOC(16, &buf) != SUCCESS)
+    void* buf = MEM_ALLOC(16);
+    if (buf == NULL)
     {
         return -ENOMEM; // fine, nothing was allocated
     }
-    MEM_UNREF(&buf);
+    MEM_UNREF(buf);
 
 .. _ownership-transfer:
 
@@ -64,11 +64,10 @@ A function that takes ownership of an argument carries ``@releases`` on that par
     /** @acquires memory block on-success */
     int custom_alloc(void** block)
     {
-      void* new_block = NULL;
-      int ret = mem_alloc(42, &new_block);
-      if (ret != SUCCESS)
+      void* new_block = mem_alloc(42);
+      if (new_block == NULL)
       {
-         return ret;
+         return -ENOMEM;
       }
 
       *block = new_block;

@@ -119,7 +119,7 @@ Each Update for a subscribed item reaches every ``update`` hook as a ``stow_clie
        EVENT_REF(event);
        if (k_msgq_put(&device_queue, &event, K_NO_WAIT) != 0)
        {
-           EVENT_UNREF(&event);
+           EVENT_UNREF(event);
        }
    }
 
@@ -135,6 +135,6 @@ Each Update for a subscribed item reaches every ``update`` hook as a ``stow_clie
    {
        LOG_INF("Battery %d%%", update->value.value.data.int_value);
    }
-   EVENT_UNREF(&event);
+   EVENT_UNREF(event);
 
 Events come from the memory pools, so size them for the Updates and results in flight. An event holds a reference to its peer, so a closed peer's slot stays taken until its events are released. Updates are best effort, and one that finds no event free is dropped. Get an item after subscribing and after reconnecting, and poll items where a stale value matters. Subscriptions end with the session.
