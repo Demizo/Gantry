@@ -21,7 +21,8 @@ static void before_each(void* fixture)
 static void after_each(void* fixture)
 {
     ARG_UNUSED(fixture);
-    test_disconnect(&link, &peer);
+    test_disconnect(&link, peer);
+    peer = NULL;
 }
 
 ZTEST_SUITE(stow_client_loopback, NULL, NULL, before_each, after_each, NULL);
@@ -156,7 +157,8 @@ ZTEST(stow_client_loopback, test_a_local_struct_value_is_set_on_the_peer_as_is)
 
 ZTEST(stow_client_loopback, test_an_item_too_large_to_describe_is_incompatible)
 {
-    test_disconnect(&link, &peer);
+    test_disconnect(&link, peer);
+    peer = NULL;
     test_server_headroom = TEST_BUF_SIZE - 128;
     peer = test_connect(&link, &test_peer_client, STOW_ROLE_GUEST);
 
@@ -343,7 +345,7 @@ ZTEST(stow_client_loopback, test_an_event_kept_after_its_peer_closes_is_released
 
     event_t* event = NULL;
     zassert_equal(test_next_update(TEST_WAIT, &event), 0);
-    test_disconnect(&other_link, &other);
+    test_disconnect(&other_link, other);
 
     const struct stow_client_update_payload* update = (const struct stow_client_update_payload*)event->data.buf;
     zassert_equal(stow_client_peer_session_id(update->peer), other_link.session_id);
@@ -380,7 +382,7 @@ ZTEST(stow_client_loopback, test_several_peers_at_once)
     zassert_equal(got.value.data.int_value, 8);
     stow_client_release(&test_peer_client, &got);
 
-    test_disconnect(&second_link, &second);
+    test_disconnect(&second_link, second);
 }
 
 ZTEST(stow_client_loopback, test_a_peer_slot_is_reused_only_once_released)
@@ -404,14 +406,13 @@ ZTEST(stow_client_loopback, test_a_peer_slot_is_reused_only_once_released)
     zassert_equal(stow_client_peer_info(others[0], &info), -ENOTCONN);
 
     struct stow_client_peer* closed = others[0];
-    stow_client_peer_unref(&closed);
-    zassert_is_null(closed);
+    stow_client_peer_unref(closed);
     zassert_equal(test_open_client(&extra), 0);
     test_close_client(&extra);
     test_settle();
 
     for (size_t i = 1; i < ARRAY_SIZE(links); i++)
     {
-        test_disconnect(&links[i], &others[i]);
+        test_disconnect(&links[i], others[i]);
     }
 }

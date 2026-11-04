@@ -515,7 +515,8 @@ ZTEST(stow_runtime, test_broadcast_releases_the_event_when_the_queue_is_full)
 
 ZTEST(stow_runtime, test_a_reference_keeps_the_slot_until_freed)
 {
-    struct stow_session* session = stow_session_ref(open_session(SESSION_A));
+    struct stow_session* session = open_session(SESSION_A);
+    stow_session_ref(session);
     open_session(SESSION_B);
     close_on(&answering_endpoint, SESSION_A);
     test_settle();
@@ -523,8 +524,7 @@ ZTEST(stow_runtime, test_a_reference_keeps_the_slot_until_freed)
     expect_no_call();
 
     zassert_equal(open_on(&answering_endpoint, SESSION_C), -ENOMEM, "a referenced slot was reused");
-    stow_session_unref(&session);
-    zassert_is_null(session);
+    stow_session_unref(session);
     expect_call(CALL_FREED, SESSION_A);
     expect_no_call();
     zassert_equal(open_on(&answering_endpoint, SESSION_C), 0);

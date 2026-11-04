@@ -82,15 +82,15 @@ static void on_connected(struct stow_client_peer* peer, int err)
     {
         return;
     }
-    struct stow_client_peer* sensor = stow_client_peer_ref(peer);
-    const struct controller_msg msg = { .peer = sensor };
+    stow_client_peer_ref(peer);
+    const struct controller_msg msg = { .peer = peer };
     if (k_msgq_put(&controller_queue, &msg, K_NO_WAIT) != 0)
     {
-        stow_client_peer_unref(&sensor);
+        stow_client_peer_unref(peer);
     }
     else
     {
-        PASS_OWNERSHIP(sensor);
+        PASS_OWNERSHIP(peer);
     }
 }
 
@@ -162,7 +162,7 @@ static void controller_app_thread(void* arg1, void* arg2, void* arg3)
         if (sensor != NULL)
         {
             watch_battery(sensor);
-            stow_client_peer_unref(&sensor);
+            stow_client_peer_unref(sensor);
         }
         else
         {

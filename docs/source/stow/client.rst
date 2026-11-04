@@ -63,12 +63,14 @@ Hooks are registered statically and run on the client thread. A peer is borrowed
            stow_cobs_transport_close_client(&device_link);
            return;
        }
-       device = stow_client_peer_ref(peer);
+       stow_client_peer_ref(peer);
+       device = peer;
    }
 
    static void on_disconnected(struct stow_client_peer* peer)
    {
-       stow_client_peer_unref(&device);
+       stow_client_peer_unref(device);
+       device = NULL;
    }
 
    STOW_CLIENT_CB_DEFINE(app_hooks) = {

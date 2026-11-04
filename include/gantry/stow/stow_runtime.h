@@ -352,19 +352,17 @@ static inline bool stow_runtime_in_thread(const struct stow_runtime* runtime)
  * @details Take it while the session is borrowed or already referenced.
  *
  * @param session The session
- *
- * @return @p session
- * @acquires stow_session return
+ * @acquires stow_session session
  */
-struct stow_session* stow_session_ref(struct stow_session* session);
+void stow_session_ref(struct stow_session* session);
 
 /**
- * @brief Release a reference to a session and clear the pointer
+ * @brief Release a reference to a session
  *
- * @param[in,out] session The reference to release, or a pointer to NULL
+ * @param session The reference to release, NULL does nothing
  * @releases stow_session session
  */
-void stow_session_unref(struct stow_session** session);
+void stow_session_unref(struct stow_session* session);
 
 /**
  * @}

@@ -119,7 +119,7 @@ struct stow_client_peer* test_connect(
  * @param peer The reference to release
  * @releases stow_client_peer peer
  */
-void test_disconnect(struct test_link* link, struct stow_client_peer** peer);
+void test_disconnect(struct test_link* link, struct stow_client_peer* peer);
 
 /**
  * @brief Close the link's session on the client side only

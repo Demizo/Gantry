@@ -236,7 +236,7 @@ static void close_if_signalled(struct stow_runtime* runtime, struct stow_session
         runtime->role->closed(session);
     }
     session->transport = NULL;
-    stow_session_unref(&session);
+    stow_session_unref(session);
 }
 
 /**
@@ -567,30 +567,29 @@ int stow_runtime_broadcast(struct stow_runtime* runtime, event_t* event)
     return SUCCESS;
 }
 
-struct stow_session* stow_session_ref(struct stow_session* session)
+void stow_session_ref(struct stow_session* session)
 {
     atomic_val_t previous = atomic_inc(&session->refs);
     ASSERT(previous > 0, "Session referenced after its last reference was released");
     ARG_UNUSED(previous);
-    return session;
 }
 
-void stow_session_unref(struct stow_session** session)
+void stow_session_unref(struct stow_session* session)
 {
-    struct stow_session* released = *session;
-    *session = NULL;
-    PASS_OWNERSHIP(session);
-    if (released == NULL || atomic_dec(&released->refs) != 1)
+    if (session == NULL)
     {
         return;
     }
-
-    struct stow_runtime* runtime = released->runtime;
-    if (runtime->role->freed != NULL)
+    if (atomic_dec(&session->refs) == 1)
     {
-        runtime->role->freed(released);
+        struct stow_runtime* runtime = session->runtime;
+        if (runtime->role->freed != NULL)
+        {
+            runtime->role->freed(session);
+        }
+        k_spinlock_key_t key = k_spin_lock(&runtime->lock);
+        session->state = SESSION_FREE;
+        k_spin_unlock(&runtime->lock, key);
     }
-    k_spinlock_key_t key = k_spin_lock(&runtime->lock);
-    released->state = SESSION_FREE;
-    k_spin_unlock(&runtime->lock, key);
+    PASS_OWNERSHIP(session);
 }

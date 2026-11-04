@@ -287,12 +287,12 @@ static int request(
         {
             return -ENOBUFS;
         }
-        struct stow_client_peer* held = stow_client_peer_ref(peer);
+        stow_client_peer_ref(peer);
         *(struct stow_client_result_payload*)result->data.buf = (struct stow_client_result_payload){
-            .peer = held,
+            .peer = peer,
             .index = STOW_CLIENT_NO_INDEX,
         };
-        PASS_OWNERSHIP(held);
+        PASS_OWNERSHIP(peer);
     }
 
     void* ids_copy = NULL;
@@ -532,12 +532,12 @@ static void handle_update(struct stow_client_peer* peer, struct stow_msg_reader*
         stow_msg_entry_release(&entry);
         return;
     }
-    struct stow_client_peer* held = stow_client_peer_ref(peer);
+    stow_client_peer_ref(peer);
     *(struct stow_client_update_payload*)event->data.buf = (struct stow_client_update_payload){
-        .peer = held,
+        .peer = peer,
         .value = { .id = entry.local, .value = entry.value },
     };
-    PASS_OWNERSHIP(held);
+    PASS_OWNERSHIP(peer);
     PASS_OWNERSHIP(entry);
 
     CALL_HOOKS(update, event);
@@ -553,7 +553,7 @@ static void update_event_on_free(event_t* event)
     struct stow_client_value value = update->value;
     struct stow_client_peer* peer = update->peer;
     stow_client_release(peer_endpoint(peer), &value);
-    stow_client_peer_unref(&peer);
+    stow_client_peer_unref(peer);
 }
 
 /**
@@ -568,7 +568,7 @@ static void result_event_on_free(event_t* event)
         struct stow_client_value value = result->values[i];
         stow_client_release(peer_endpoint(peer), &value);
     }
-    stow_client_peer_unref(&peer);
+    stow_client_peer_unref(peer);
 }
 
 /**
@@ -740,24 +740,22 @@ static int start_client(void)
 //* Public Function Definitions
 //**********************************************************
 
-struct stow_client_peer* stow_client_peer_ref(struct stow_client_peer* peer)
+void stow_client_peer_ref(struct stow_client_peer* peer)
 {
-    struct stow_session* session = stow_session_ref(&peer->session);
-    struct stow_client_peer* held = CONTAINER_OF(session, struct stow_client_peer, session);
+    struct stow_session* session = &peer->session;
+    stow_session_ref(session);
     PASS_OWNERSHIP(session);
-    return held;
 }
 
-void stow_client_peer_unref(struct stow_client_peer** peer)
+void stow_client_peer_unref(struct stow_client_peer* peer)
 {
-    struct stow_client_peer* released = *peer;
-    *peer = NULL;
-    PASS_OWNERSHIP(peer);
-    if (released != NULL)
+    if (peer == NULL)
     {
-        struct stow_session* session = &released->session;
-        stow_session_unref(&session);
+        return;
     }
+    struct stow_session* session = &peer->session;
+    stow_session_unref(session);
+    PASS_OWNERSHIP(peer);
 }
 
 const struct stow_client_endpoint* stow_client_peer_endpoint(struct stow_client_peer* peer)

@@ -67,14 +67,14 @@ static void on_connected(struct stow_client_peer* peer, int err)
     {
         return;
     }
-    struct stow_client_peer* controller = stow_client_peer_ref(peer);
-    if (k_msgq_put(&sensor_queue, (const void*)&controller, K_NO_WAIT) != 0)
+    stow_client_peer_ref(peer);
+    if (k_msgq_put(&sensor_queue, (const void*)&peer, K_NO_WAIT) != 0)
     {
-        stow_client_peer_unref(&controller);
+        stow_client_peer_unref(peer);
     }
     else
     {
-        PASS_OWNERSHIP(controller);
+        PASS_OWNERSHIP(peer);
     }
 }
 
@@ -117,7 +117,7 @@ static void sensor_app_thread(void* arg1, void* arg2, void* arg3)
         if (k_msgq_get(&sensor_queue, (void*)&controller, DRAIN_PERIOD) == 0)
         {
             read_name(controller);
-            stow_client_peer_unref(&controller);
+            stow_client_peer_unref(controller);
         }
         else
         {

@@ -32,8 +32,9 @@ static int write_frame(struct net_buf* frame, void* user_data)
 
 static void on_connected(struct stow_client_peer* peer, int err)
 {
-    device = stow_client_peer_ref(peer);
-    PASS_OWNERSHIP(device);
+    stow_client_peer_ref(peer);
+    device = peer;
+    PASS_OWNERSHIP(peer);
     (void)k_msgq_put(&verifications, &err, K_NO_WAIT);
 }
 
@@ -73,6 +74,6 @@ ZTEST(stow_client_only, test_a_client_without_a_local_stow_greets_its_peer)
     device_Point_t point = { .x = 1 };
     data_value_t value = { .type = STOW_ITEM_TYPE_STRUCT, .data.raw_value = &point };
     zassert_equal(stow_client_set_one(device, DEVICE_ID_POSITION, value), -ENOTCONN);
-    stow_client_peer_unref(&device);
-    zassert_is_null(device);
+    stow_client_peer_unref(device);
+    device = NULL;
 }

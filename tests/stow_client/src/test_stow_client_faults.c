@@ -22,7 +22,8 @@ static void before_each(void* fixture)
 static void after_each(void* fixture)
 {
     ARG_UNUSED(fixture);
-    test_disconnect(&link, &peer);
+    test_disconnect(&link, peer);
+    peer = NULL;
 }
 
 ZTEST_SUITE(stow_client_faults, NULL, NULL, before_each, after_each, NULL);
@@ -106,7 +107,7 @@ ZTEST(stow_client_faults, test_a_refused_send_fails_at_once)
     PASS_OWNERSHIP(failed);
     test_close_client(&refused);
     test_settle();
-    stow_client_peer_unref(&failed);
+    stow_client_peer_unref(failed);
 }
 
 ZTEST(stow_client_faults, test_closing_fails_every_pending_request_before_the_hook)
@@ -222,7 +223,7 @@ ZTEST(stow_client_faults, test_a_message_queued_before_a_reopen_is_dropped)
     zassert_equal(event.hook, TEST_HOOK_CONNECTED);
     zassert_equal(event.err, 0, "verified with the earlier session's message (%d)", event.err);
     struct stow_client_peer* reopened = event.peer;
-    stow_client_peer_unref(&reopened);
+    stow_client_peer_unref(reopened);
     zassert_equal(pending.err, -ENOTCONN);
 }
 
@@ -236,7 +237,7 @@ ZTEST(stow_client_faults, test_a_session_can_reopen_before_its_close_is_handled)
     zassert_equal(event.hook, TEST_HOOK_CONNECTED);
     zassert_equal(event.err, 0);
     struct stow_client_peer* reopened = event.peer;
-    stow_client_peer_unref(&reopened);
+    stow_client_peer_unref(reopened);
 }
 
 ZTEST(stow_client_faults, test_a_late_response_after_a_reopen_never_completes_a_request)
@@ -269,7 +270,7 @@ ZTEST(stow_client_faults, test_a_late_response_after_a_reopen_never_completes_a_
     zassert_equal(k_sem_take(&new_get.done, TEST_WAIT), 0);
     zassert_equal(new_get.err, -ETIMEDOUT, "the late response completed a new request (%d)", new_get.err);
 
-    stow_client_peer_unref(&peer);
+    stow_client_peer_unref(peer);
     peer = reopened;
 }
 
@@ -294,6 +295,5 @@ ZTEST(stow_client_faults, test_a_peer_that_cannot_be_verified_is_reported)
     zassert_equal(stow_client_get(unverified, &counter_id, 1, &value), -ENOTCONN);
     test_close_client(&silent);
     zassert_equal(test_next_hook(K_MSEC(50)).hook, TEST_HOOK_NONE, "a failed peer reported a disconnect");
-    test_disconnect(&silent, &unverified);
-    zassert_is_null(unverified);
+    test_disconnect(&silent, unverified);
 }

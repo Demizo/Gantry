@@ -39,9 +39,9 @@ static void record_hook(struct stow_client_peer* peer, enum test_hook hook, int 
 
 static void on_connected(struct stow_client_peer* peer, int err)
 {
-    struct stow_client_peer* held = stow_client_peer_ref(peer);
-    record_hook(held, TEST_HOOK_CONNECTED, err);
-    PASS_OWNERSHIP(held);
+    stow_client_peer_ref(peer);
+    record_hook(peer, TEST_HOOK_CONNECTED, err);
+    PASS_OWNERSHIP(peer);
 }
 
 static void purge_hooks(void)
@@ -52,7 +52,7 @@ static void purge_hooks(void)
         struct stow_client_peer* peer = event.peer;
         if (event.hook == TEST_HOOK_CONNECTED)
         {
-            stow_client_peer_unref(&peer);
+            stow_client_peer_unref(peer);
         }
     }
 }
@@ -217,7 +217,7 @@ void test_close_client(struct test_link* link)
     link->client->endpoint.session_closed(&link->client->endpoint, link->session_id);
 }
 
-void test_disconnect(struct test_link* link, struct stow_client_peer** peer)
+void test_disconnect(struct test_link* link, struct stow_client_peer* peer)
 {
     stow_protocol_endpoint.session_closed(&stow_protocol_endpoint, link->session_id);
     test_close_client(link);

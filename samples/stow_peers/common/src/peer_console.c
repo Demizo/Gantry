@@ -199,11 +199,11 @@ static const struct stow_item_const_metadata* local_item(const char* name)
  */
 static struct stow_client_peer* take_peer(void)
 {
-    struct stow_client_peer* peer = NULL;
     k_mutex_lock(&peer_lock, K_FOREVER);
-    if (connected_peer != NULL)
+    struct stow_client_peer* peer = connected_peer;
+    if (peer != NULL)
     {
-        peer = stow_client_peer_ref(connected_peer);
+        stow_client_peer_ref(peer);
     }
     k_mutex_unlock(&peer_lock);
     return peer;
@@ -262,9 +262,10 @@ static void on_connected(struct stow_client_peer* peer, int err)
     if (err == SUCCESS)
     {
         k_mutex_lock(&peer_lock, K_FOREVER);
-        stow_client_peer_unref(&connected_peer);
-        connected_peer = stow_client_peer_ref(peer);
-        PASS_OWNERSHIP(connected_peer);
+        stow_client_peer_unref(connected_peer);
+        stow_client_peer_ref(peer);
+        connected_peer = peer;
+        PASS_OWNERSHIP(peer);
         k_mutex_unlock(&peer_lock);
     }
     post(&(struct console_msg){ .err = err });
@@ -274,7 +275,8 @@ static void on_disconnected(struct stow_client_peer* peer)
 {
     ARG_UNUSED(peer);
     k_mutex_lock(&peer_lock, K_FOREVER);
-    stow_client_peer_unref(&connected_peer);
+    stow_client_peer_unref(connected_peer);
+    connected_peer = NULL;
     k_mutex_unlock(&peer_lock);
     post(&(struct console_msg){ .disconnected = true });
 }
@@ -354,7 +356,7 @@ static int cmd_peer(const struct shell* sh, size_t argc, char** argv)
         ret = (argc == 3U) ? stow_client_set_one_async(peer, (uint16_t)id, value, on_result, user_data)
                            : stow_client_get_one_async(peer, (uint16_t)id, on_result, user_data);
     }
-    stow_client_peer_unref(&peer);
+    stow_client_peer_unref(peer);
     if (ret != SUCCESS)
     {
         shell_print(sh, "@done %u %d", request, ret);

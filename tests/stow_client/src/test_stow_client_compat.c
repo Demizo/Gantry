@@ -19,7 +19,8 @@ static void before_each(void* fixture)
 static void after_each(void* fixture)
 {
     ARG_UNUSED(fixture);
-    test_disconnect(&link, &peer);
+    test_disconnect(&link, peer);
+    peer = NULL;
 }
 
 ZTEST_SUITE(stow_client_compat, NULL, NULL, before_each, after_each, NULL);
@@ -53,7 +54,8 @@ ZTEST(stow_client_compat, test_unavailable_items_are_not_supported)
 
 ZTEST(stow_client_compat, test_a_peer_with_small_messages_is_verified_in_several_describes)
 {
-    test_disconnect(&link, &peer);
+    test_disconnect(&link, peer);
+    peer = NULL;
     test_server_headroom = TEST_BUF_SIZE - 128;
     test_client_headroom = TEST_BUF_SIZE - 40;
     peer = test_connect(&link, &test_variant_client, STOW_ROLE_GUEST);

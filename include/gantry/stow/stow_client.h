@@ -239,19 +239,17 @@ STOW_RUNTIME_ENDPOINT_DECLARE(stow_client);
  * @details Take it while the peer is borrowed or already referenced.
  *
  * @param peer The peer
- *
- * @return @p peer
- * @acquires stow_client_peer return
+ * @acquires stow_client_peer peer
  */
-struct stow_client_peer* stow_client_peer_ref(struct stow_client_peer* peer);
+void stow_client_peer_ref(struct stow_client_peer* peer);
 
 /**
- * @brief Release a reference to a peer and clear the pointer
+ * @brief Release a reference to a peer
  *
- * @param[in,out] peer The reference to release
+ * @param peer The reference to release, NULL does nothing
  * @releases stow_client_peer peer
  */
-void stow_client_peer_unref(struct stow_client_peer** peer);
+void stow_client_peer_unref(struct stow_client_peer* peer);
 
 /**
  * @brief Get the endpoint a peer's session is on

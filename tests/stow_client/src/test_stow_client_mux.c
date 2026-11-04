@@ -113,8 +113,8 @@ ZTEST(stow_client_mux, test_each_end_is_server_and_client_over_one_link)
     stow_client_release(&test_peer_client, &value);
 
     close_ends();
-    stow_client_peer_unref(&from_left);
-    stow_client_peer_unref(&from_right);
+    stow_client_peer_unref(from_left);
+    stow_client_peer_unref(from_right);
 }
 
 ZTEST(stow_client_mux, test_a_request_with_no_server_is_answered_at_once)
@@ -129,7 +129,7 @@ ZTEST(stow_client_mux, test_a_request_with_no_server_is_answered_at_once)
     zassert_true(k_uptime_get() - start < CONFIG_STOW_CLIENT_TIMEOUT_MS / 2, "waited for a timeout");
 
     close_ends();
-    stow_client_peer_unref(&peer);
+    stow_client_peer_unref(peer);
 }
 
 ZTEST(stow_client_mux, test_a_request_before_the_link_opens_is_dropped)
