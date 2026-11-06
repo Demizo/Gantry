@@ -120,6 +120,9 @@ class _Obligations:
         """A parameter held from entry holds nothing on the arm where it was tested equal to NULL."""
         return find_null_edges(cfg, key.identifier) if key in self.held_at_entry else ()
 
+    def keys(self) -> list[Key]:
+        return list(dict.fromkeys([*self.acquires, *self.held_at_entry]))
+
     def kept_on_failure(self, key: Key) -> str | None:
         """The condition of a conditional release promise: a literal failure of it leaves the parameter to the caller."""
         tag = self.contract.releases.get(key.identifier)
@@ -262,8 +265,58 @@ def _released_before_failure(
             )
 
 
+def _is_marker(annotations: Annotations, call: Node) -> bool:
+    spec = callee_spec(annotations, call)
+    return spec is not None and spec.marker
+
+
+class MarkerAfterReleaseRuleKind:
+    """Reports a marker reached on some path where its identifier may already be released or handed off.
+
+    A marker ends the obligation on every path through it, so one that also sits on a path where the obligation already
+    ended would hide a leak on the other.
+    """
+
+    def __init__(self, annotations: Annotations):
+        self.annotations = annotations
+        self.events_of = partial(call_events, annotations)
+
+    def check(self, cfg: CFG, file_path: str) -> Iterable[Finding]:
+        markers = [
+            call
+            for block in cfg.blocks
+            for call in block.calls
+            if _is_marker(self.annotations, call)
+        ]
+        if not markers:
+            return
+        obligations = _obligations_of(cfg, self.annotations, self.events_of)
+        events_of = partial(_with_hand_offs, obligations.contract, self.events_of, None)
+        for key in obligations.keys():
+            released = find_released_operations(
+                cfg, key, events_of, find_failure_edges(cfg, key, self.events_of)
+            )
+            for call in markers:
+                if call.id not in released or not any(
+                    affects(event, key) for event in self.events_of(call)
+                ):
+                    continue
+                call_line = line(call)
+                yield Finding(
+                    file=file_path,
+                    line=call_line,
+                    text=(
+                        f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier.text}' marked by "
+                        f"{callee_spec(self.annotations, call).name} at line {call_line} where it may already be "
+                        f"released"
+                    ),
+                )
+
+
 class ReleasedRuleKind:
     """Reports a release, or a call taking the identifier, after it is released on every path.
+
+    A marker on a key the function acquires or must release is left to the marker rule.
 
     A hand-off to the function's own target counts as a release for a second release, but not for a use: the function
     may still read what it handed off. It doesn't count at a call from which every path returns a literal failure of
@@ -282,19 +335,29 @@ class ReleasedRuleKind:
             self.events_of,
         )
         failing = _failing_calls(cfg, contract, events_of)
-        keys = dict.fromkeys(
-            Key(event.identifier, event.resource_class)
+        events = [
+            event
             for block in cfg.blocks
             for call in block.calls
             for event in events_of(call)
+        ]
+        keys = dict.fromkeys(
+            Key(event.identifier, event.resource_class)
+            for event in events
             if event.kind == "release"
+        )
+        marker_rule_keys = set(
+            _obligations_of(cfg, self.annotations, self.events_of).keys()
         )
         findings: dict[tuple[int, str], Finding] = {}
         for key in keys:
+            leaves_markers = key in marker_rule_keys
             failure_edges = find_failure_edges(cfg, key, events_of)
             for failed in dict.fromkeys([None, *failing.values()]):
                 failed_events = partial(_with_hand_offs, contract, events_of, failed)
                 for call in find_released_calls(cfg, key, failed_events, failure_edges):
+                    if leaves_markers and _is_marker(self.annotations, call):
+                        continue
                     if failing.get(call.id) == failed and any(
                         event.kind == "release" and affects(event, key)
                         for event in events_of(call)
@@ -514,6 +577,7 @@ def build_rule_kinds(annotations: Annotations) -> list[RuleKind]:
         LeakRuleKind(annotations),
         ReleasedRuleKind(annotations),
         AcquiredWhileHeldRuleKind(annotations),
+        MarkerAfterReleaseRuleKind(annotations),
         IdentifierArgumentRuleKind(annotations),
         UncapturedResultRuleKind(annotations),
         UntestedReleaseRuleKind(annotations),

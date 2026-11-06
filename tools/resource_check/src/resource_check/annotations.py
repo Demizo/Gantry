@@ -44,6 +44,8 @@ class Spec:
     tags: frozenset[Tag]
     file: str = field(default="", compare=False)
     line: int = field(default=0, compare=False)
+    marker: bool = field(default=False, compare=False)
+    """A macro that releases and expands to nothing: it states that ownership ends, and does no work."""
 
     @property
     def acquires(self) -> list[Tag]:
@@ -319,9 +321,18 @@ def scan_tree(tree: Tree, file: str) -> Scan:
                 frozenset(valid),
                 file=file,
                 line=min(t.line for t in valid),
+                marker=_expands_to_nothing(following, valid),
             )
         )
     return scan
+
+
+def _expands_to_nothing(declaration: Node, tags: list[Tag]) -> bool:
+    return (
+        declaration.type in ("preproc_def", "preproc_function_def")
+        and declaration.child_by_field_name("value") is None
+        and all(tag.kind == "releases" for tag in tags)
+    )
 
 
 def scan_source(source: bytes, file: str, parser: Parser | None = None) -> Scan:

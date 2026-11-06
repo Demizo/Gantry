@@ -76,6 +76,8 @@ def test_object_like_and_function_like_macros():
     assert pass_ownership.releases == [Tag("releases", "*", "data")]
     assert lock.params == ()
     assert lock.acquires == [Tag("acquires", "irq", "return")]
+    assert pass_ownership.marker
+    assert not lock.marker
 
 
 def test_return_target_on_value_returning_and_pointer_returning_functions():

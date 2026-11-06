@@ -98,7 +98,7 @@ int passed_on_after_release(void)
         return -ENOMEM;
     }
     MEM_UNREF(&block);
-    PASS_OWNERSHIP(block); // RELEASED TWICE: block
+    PASS_OWNERSHIP(block); // MARKER AFTER RELEASE: block
     return 0;
 }
 
@@ -142,4 +142,36 @@ int twice_after_goto(struct net_buf_pool* pool, int flag)
 out:
     net_buf_unref(buf); // RELEASED TWICE: buf
     return 0;
+}
+
+void marked_after_releasing_a_block_taken_from_a_field(struct holder* holder)
+{
+    void* block = holder->block;
+    MEM_UNREF(&block);
+    PASS_OWNERSHIP(block); // RELEASED TWICE: block
+}
+
+void marked_after_releasing_an_untagged_parameter(void* block)
+{
+    MEM_UNREF(&block);
+    PASS_OWNERSHIP(block); // RELEASED TWICE: block
+}
+
+void marked_after_a_release_of_another_class(void** slots)
+{
+    void* block = NULL;
+    if (MEM_ALLOC(4, &block))
+    {
+        return;
+    }
+    net_buf_unref(block);
+    slots[0] = block;
+    PASS_OWNERSHIP(block); // RELEASED TWICE: block
+}
+
+/** @releases memory block */
+void marked_after_releasing_a_parameter_as_another_class(void* block)
+{
+    k_free(block);
+    PASS_OWNERSHIP(block); // RELEASED TWICE: block
 }
