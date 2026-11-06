@@ -49,7 +49,7 @@ static void sensor_app_thread(void* arg1, void* arg2, void* arg3);
 
 K_MSGQ_DEFINE(sensor_queue, sizeof(struct stow_client_peer*), QUEUE_DEPTH, sizeof(void*));
 
-STOW_CLIENT_ENDPOINT_DEFINE(peer_client, &controller_stow_client_schema, 0);
+STOW_CLIENT_DEFINE(peer_client, &controller_stow_client_schema, 0);
 
 STOW_CLIENT_CB_DEFINE(sensor_hooks) = {
     .connected = on_connected,

@@ -22,8 +22,8 @@ K_MSGQ_DEFINE(test_held, sizeof(struct held_message), 16, sizeof(void*));
 K_MSGQ_DEFINE(test_hooks, sizeof(struct test_hook_event), 32, sizeof(void*));
 K_MSGQ_DEFINE(test_updates, sizeof(event_t*), 8, sizeof(void*));
 
-STOW_CLIENT_ENDPOINT_DEFINE(test_peer_client, &peer_stow_client_schema, 0);
-STOW_CLIENT_ENDPOINT_DEFINE(test_variant_client, &variant_stow_client_schema, 0);
+STOW_CLIENT_DEFINE(test_peer_client, &peer_stow_client_schema, 0);
+STOW_CLIENT_DEFINE(test_variant_client, &variant_stow_client_schema, 0);
 static atomic_t block_disconnected;
 K_SEM_DEFINE(disconnected_entered, 0, 1);
 K_SEM_DEFINE(disconnected_gate, 0, 1);
@@ -173,8 +173,7 @@ void test_reset(void)
     test_client_headroom = 0;
 }
 
-struct stow_client_peer* test_connect(
-    struct test_link* link, const struct stow_client_endpoint* client, stow_role_t roles)
+struct stow_client_peer* test_connect(struct test_link* link, const struct stow_client* client, stow_role_t roles)
 {
     test_link_init(link, client);
     zassert_equal(stow_connection_open(&link->server_end, &link->to_client, roles), 0);
@@ -184,7 +183,7 @@ struct stow_client_peer* test_connect(
     zassert_equal(event.hook, TEST_HOOK_CONNECTED);
     zassert_equal(event.err, 0, "peer was not verified (%d)", event.err);
     zassert_equal_ptr(stow_client_peer_connection(event.peer), &link->client_end);
-    zassert_equal_ptr(stow_client_peer_endpoint(event.peer), client);
+    zassert_equal_ptr(stow_client_peer_client(event.peer), client);
     struct stow_client_peer* peer = event.peer;
     PASS_OWNERSHIP(peer);
     return peer;
@@ -192,7 +191,7 @@ struct stow_client_peer* test_connect(
 
 int test_open_client(struct test_link* link) { return stow_client_open(link->client, &link->client_end); }
 
-void test_link_init(struct test_link* link, const struct stow_client_endpoint* client)
+void test_link_init(struct test_link* link, const struct stow_client* client)
 {
     memset(link, 0, sizeof(*link));
     link->client = client;

@@ -6,7 +6,7 @@
 
 /**
  * @file
- * @brief The link to the peer and the client endpoint for its Stow
+ * @brief The link to the peer and the client for its Stow
  *
  * @author Demizo (demizodemazo@gmail.com)
  */
@@ -20,9 +20,9 @@
 //**********************************************************
 
 /**
- * @brief Client endpoint for the peer's Stow, defined by each app
+ * @brief Client for the peer's Stow, defined by each app
  */
-extern const struct stow_client_endpoint peer_client;
+extern const struct stow_client peer_client;
 
 //**********************************************************
 //* Functions

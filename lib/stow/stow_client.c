@@ -288,7 +288,7 @@ static int request(
     {
         return -EINVAL;
     }
-    int ret = check_request(peer_endpoint(peer)->schema, req);
+    int ret = check_request(peer_client(peer)->schema, req);
     if (ret != SUCCESS)
     {
         return ret;
@@ -446,7 +446,7 @@ static void release_values(struct stow_client_peer* peer, struct stow_client_val
     for (size_t i = 0; i < count; i++)
     {
         struct stow_client_value* value = &values[i];
-        stow_client_release(peer_endpoint(peer), value);
+        stow_client_release(peer_client(peer), value);
     }
     PASS_OWNERSHIP(values);
 }
@@ -570,7 +570,7 @@ static void update_event_on_free(event_t* event)
     struct stow_client_update_payload* update = (struct stow_client_update_payload*)event->data.buf;
     struct stow_client_value value = update->value;
     struct stow_client_peer* peer = update->peer;
-    stow_client_release(peer_endpoint(peer), &value);
+    stow_client_release(peer_client(peer), &value);
     stow_client_peer_unref(peer);
 }
 
@@ -584,17 +584,17 @@ static void result_event_on_free(event_t* event)
     for (uint16_t i = 0; i < result->count; i++)
     {
         struct stow_client_value value = result->values[i];
-        stow_client_release(peer_endpoint(peer), &value);
+        stow_client_release(peer_client(peer), &value);
     }
     stow_client_peer_unref(peer);
 }
 
 /**
- * @brief Take the client endpoint's timeout and resolve with the peer's items, then start verifying the peer
+ * @brief Take the client's timeout and resolve with the peer's items, then start verifying the peer
  */
 static void open_peer(struct stow_client_peer* peer)
 {
-    const struct stow_client_endpoint* client = peer_endpoint(peer);
+    const struct stow_client* client = peer_client(peer);
     peer->timeout_ms = (client->timeout_ms != 0U) ? client->timeout_ms : CONFIG_STOW_CLIENT_TIMEOUT_MS;
     peer->resolver = (struct stow_msg_items){ .resolve = resolve_item };
     z_stow_client_verify_start(peer);
@@ -717,7 +717,7 @@ static k_timeout_t expire_requests(void)
 //* Public Function Definitions
 //**********************************************************
 
-int stow_client_open(const struct stow_client_endpoint* client, struct stow_connection* connection)
+int stow_client_open(const struct stow_client* client, struct stow_connection* connection)
 {
     return z_stow_connection_open_client(connection, client);
 }
@@ -742,10 +742,7 @@ void stow_client_peer_unref(struct stow_client_peer* peer)
     PASS_OWNERSHIP(peer);
 }
 
-const struct stow_client_endpoint* stow_client_peer_endpoint(struct stow_client_peer* peer)
-{
-    return peer_endpoint(peer);
-}
+const struct stow_client* stow_client_peer_client(struct stow_client_peer* peer) { return peer_client(peer); }
 
 struct stow_connection* stow_client_peer_connection(struct stow_client_peer* peer) { return peer->session.connection; }
 
@@ -828,18 +825,18 @@ int stow_client_unsubscribe_async(
         peer, &(struct request){ .code = STOW_MSG_UNSUBSCRIBE, .ids = ids, .count = count }, cb, user_data, NULL);
 }
 
-void stow_client_release(const struct stow_client_endpoint* endpoint, struct stow_client_value* value)
+void stow_client_release(const struct stow_client* client, struct stow_client_value* value)
 {
-    ASSERT(value->id < endpoint->schema->item_count, "Released a value of unknown item %u", value->id);
+    ASSERT(value->id < client->schema->item_count, "Released a value of unknown item %u", value->id);
     data_value_t* item_value = &value->value;
-    endpoint->schema->items[value->id].interface->release(item_value);
+    client->schema->items[value->id].interface->release(item_value);
     PASS_OWNERSHIP(value);
 }
 
-void stow_client_ref(const struct stow_client_endpoint* endpoint, struct stow_client_value* value)
+void stow_client_ref(const struct stow_client* client, struct stow_client_value* value)
 {
-    ASSERT(value->id < endpoint->schema->item_count, "Referenced a value of unknown item %u", value->id);
+    ASSERT(value->id < client->schema->item_count, "Referenced a value of unknown item %u", value->id);
     data_value_t* item_value = &value->value;
-    endpoint->schema->items[value->id].interface->ref(item_value);
+    client->schema->items[value->id].interface->ref(item_value);
     PASS_OWNERSHIP(item_value);
 }

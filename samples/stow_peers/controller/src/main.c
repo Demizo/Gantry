@@ -63,7 +63,7 @@ K_MSGQ_DEFINE(controller_queue, sizeof(struct controller_msg), QUEUE_DEPTH, size
  */
 static int last_battery = LOW_BATTERY;
 
-STOW_CLIENT_ENDPOINT_DEFINE(peer_client, &sensor_stow_client_schema, 0);
+STOW_CLIENT_DEFINE(peer_client, &sensor_stow_client_schema, 0);
 
 STOW_CLIENT_CB_DEFINE(controller_hooks) = {
     .connected = on_connected,

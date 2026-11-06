@@ -149,7 +149,7 @@ void stow_connection_receive(struct stow_connection* connection, struct net_buf*
     }
 }
 
-int z_stow_connection_open_client(struct stow_connection* connection, const struct stow_client_endpoint* client)
+int z_stow_connection_open_client(struct stow_connection* connection, const struct stow_client* client)
 {
     int ret = -ENOTCONN;
     k_spinlock_key_t key = k_spin_lock(&connection->lock);

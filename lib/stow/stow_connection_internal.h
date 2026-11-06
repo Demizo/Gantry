@@ -17,7 +17,7 @@
 
 #include <gantry/stow/stow_runtime.h>
 
-struct stow_client_endpoint;
+struct stow_client;
 struct stow_connection;
 
 /**
@@ -38,4 +38,4 @@ extern struct stow_runtime stow_client_runtime;
  *
  * @return SUCCESS, -ENOTCONN when the connection is not open, or the error of stow_runtime_open()
  */
-int z_stow_connection_open_client(struct stow_connection* connection, const struct stow_client_endpoint* client);
+int z_stow_connection_open_client(struct stow_connection* connection, const struct stow_client* client);

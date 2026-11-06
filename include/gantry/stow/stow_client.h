@@ -8,7 +8,7 @@
  * @file
  * @brief Stow client
  *
- * @details Reads, writes and subscribes to a peer's Stow over a @ref stow_connection. A client endpoint is built
+ * @details Reads, writes and subscribes to a peer's Stow over a @ref stow_connection. A client is built
  * against the items a peer is expected to have; each session opened with it is a peer, checked against the peer's
  * description when the session opens.
  *
@@ -86,11 +86,11 @@ struct stow_client_schema
 };
 
 /**
- * @brief A client endpoint, defined with @ref STOW_CLIENT_ENDPOINT_DEFINE
+ * @brief A client, defined with @ref STOW_CLIENT_DEFINE
  *
  * @details Each session opened with it by @ref stow_client_open is a peer.
  */
-struct stow_client_endpoint
+struct stow_client
 {
     const struct stow_client_schema* schema; /**< Items each peer is expected to have */
     uint32_t timeout_ms;                     /**< Request timeout, or 0 for CONFIG_STOW_CLIENT_TIMEOUT_MS */
@@ -107,7 +107,7 @@ enum stow_client_availability
 };
 
 /**
- * @brief A peer: one session on a client endpoint
+ * @brief A peer: one session of a client
  */
 struct stow_client_peer;
 
@@ -206,16 +206,16 @@ struct stow_client_cb
 #define STOW_CLIENT_CB_DEFINE(_name) static const STRUCT_SECTION_ITERABLE(stow_client_cb, _name)
 
 /**
- * @brief Define a client endpoint for peers with the given schema
+ * @brief Define a client for peers with the given schema
  *
- * @param _name Name of the @ref stow_client_endpoint
+ * @param _name Name of the @ref stow_client
  * @param _schema The generated schema, for example `&device_stow_client_schema`
  * @param _timeout_ms Request timeout, or 0 for CONFIG_STOW_CLIENT_TIMEOUT_MS
  */
-#define STOW_CLIENT_ENDPOINT_DEFINE(_name, _schema, _timeout_ms) \
-    const struct stow_client_endpoint _name = {                  \
-        .schema = (_schema),                                     \
-        .timeout_ms = (_timeout_ms),                             \
+#define STOW_CLIENT_DEFINE(_name, _schema, _timeout_ms) \
+    const struct stow_client _name = {                  \
+        .schema = (_schema),                            \
+        .timeout_ms = (_timeout_ms),                    \
     }
 
 //**********************************************************
@@ -225,7 +225,7 @@ struct stow_client_cb
 /**
  * @brief Open a client session on a connection, to the peer's server
  *
- * @param client Client endpoint the peer is checked against
+ * @param client Client the peer is checked against
  * @param connection An open connection
  *
  * @return SUCCESS when the session is open; its peer is reported through the @ref stow_client_cb.connected hooks
@@ -233,7 +233,7 @@ struct stow_client_cb
  * @return -EALREADY when the connection has a client session
  * @return -ENOMEM when every one of the CONFIG_STOW_CLIENT_MAX_PEERS peers is open or still referenced
  */
-int stow_client_open(const struct stow_client_endpoint* client, struct stow_connection* connection);
+int stow_client_open(const struct stow_client* client, struct stow_connection* connection);
 
 /**
  * @brief Close a connection's client session, if one is open
@@ -261,13 +261,13 @@ void stow_client_peer_ref(struct stow_client_peer* peer);
 void stow_client_peer_unref(struct stow_client_peer* peer);
 
 /**
- * @brief Get the endpoint a peer's session is on
+ * @brief Get the client a peer's session belongs to
  *
  * @param peer The peer
  *
- * @return The endpoint
+ * @return The client
  */
-const struct stow_client_endpoint* stow_client_peer_endpoint(struct stow_client_peer* peer);
+const struct stow_client* stow_client_peer_client(struct stow_client_peer* peer);
 
 /**
  * @brief Get the connection a peer's session is on
@@ -434,34 +434,34 @@ int stow_client_unsubscribe_async(
 /**
  * @brief Release a value returned by @ref stow_client_get or kept with @ref stow_client_ref
  *
- * @param endpoint Endpoint of the peer the value came from
- * @param[in,out] value The item and value to release; its item must be in @p endpoint's schema
+ * @param client Client of the peer the value came from
+ * @param[in,out] value The item and value to release; its item must be in @p client's schema
  * @releases memory value
  */
-void stow_client_release(const struct stow_client_endpoint* endpoint, struct stow_client_value* value);
+void stow_client_release(const struct stow_client* client, struct stow_client_value* value);
 
 /**
  * @brief Convenience macro for @ref stow_client_release with debug tracing
  *
  * @releases memory value
  */
-#define STOW_CLIENT_RELEASE(endpoint, value) TRACE_WRAP_VOID(stow_client_release(endpoint, value))
+#define STOW_CLIENT_RELEASE(client, value) TRACE_WRAP_VOID(stow_client_release(client, value))
 
 /**
  * @brief Add a reference to a value; release it with @ref stow_client_release
  *
- * @param endpoint Endpoint of the peer the value came from
- * @param[in] value The item and value to keep; its item must be in @p endpoint's schema
+ * @param client Client of the peer the value came from
+ * @param[in] value The item and value to keep; its item must be in @p client's schema
  * @acquires memory value
  */
-void stow_client_ref(const struct stow_client_endpoint* endpoint, struct stow_client_value* value);
+void stow_client_ref(const struct stow_client* client, struct stow_client_value* value);
 
 /**
  * @brief Convenience macro for @ref stow_client_ref with debug tracing
  *
  * @acquires memory value
  */
-#define STOW_CLIENT_REF(endpoint, value) TRACE_WRAP_VOID(stow_client_ref(endpoint, value))
+#define STOW_CLIENT_REF(client, value) TRACE_WRAP_VOID(stow_client_ref(client, value))
 
 /**
  * @brief Get the value of one item, see @ref stow_client_get

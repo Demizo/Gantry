@@ -28,11 +28,11 @@ The peer's schema is composed and validated as in the peer's own build. ``genera
 Connecting
 ==========
 
-A client endpoint holds the schema peers are checked against. The app opens a client session with it on an open connection, and each session is a peer. Over COBS, the app opens the client session once the link is up:
+A client holds the schema peers are checked against. The app opens a client session with it on an open connection, and each session is a peer. Over COBS, the app opens the client session once the link is up:
 
 .. code-block:: c
 
-   STOW_CLIENT_ENDPOINT_DEFINE(device_client, &device_stow_client_schema, 0);
+   STOW_CLIENT_DEFINE(device_client, &device_stow_client_schema, 0);
 
    static struct stow_cobs_transport device_link;
    static const struct stow_cobs_transport_config device_link_config = {
@@ -103,7 +103,7 @@ A request must fit both the peer's ``max_message`` (``stow_client_peer_info``) a
 Timeouts
 --------
 
-A request the peer drops ends in ``-ETIMEDOUT`` after the endpoint's timeout. A request the transport or the client's queue refuses fails at once with ``-EBUSY``.
+A request the peer drops ends in ``-ETIMEDOUT`` after the client's timeout. A request the transport or the client's queue refuses fails at once with ``-EBUSY``.
 
 Updates
 -------

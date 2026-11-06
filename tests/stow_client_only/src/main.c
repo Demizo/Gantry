@@ -20,7 +20,7 @@ NET_BUF_POOL_DEFINE(frame_pool, 4, 160, 0, NULL);
 K_MSGQ_DEFINE(frames, sizeof(struct net_buf*), 4, sizeof(void*));
 K_MSGQ_DEFINE(verifications, sizeof(int), 4, sizeof(int));
 
-STOW_CLIENT_ENDPOINT_DEFINE(device_client, &device_stow_client_schema, 0);
+STOW_CLIENT_DEFINE(device_client, &device_stow_client_schema, 0);
 
 static struct stow_client_peer* device;
 

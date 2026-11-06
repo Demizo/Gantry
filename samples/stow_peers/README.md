@@ -5,7 +5,7 @@ A controller and a sensor over one UART link, using the interim raw COBS transpo
 - The `sensor` drains its `Battery` by 1% every second, starting over at 100% once empty, and has a `Mode` setting. When the controller connects, the sensor reads its `Name`.
 - The `controller` subscribes to the sensor's `Battery`, then reads it, so no change in between is missed. It puts the sensor in `ECO` mode when the battery drops below 20%.
 
-Each app's `main.c` is its whole story: the client endpoint for the peer, statically registered hooks that post to the app's own queue, and sync calls by generated item ID. The client bindings are generated from the other app's `stow.yaml`.
+Each app's `main.c` is its whole story: the client for the peer, statically registered hooks that post to the app's own queue, and sync calls by generated item ID. The client bindings are generated from the other app's `stow.yaml`.
 
 `common` holds what both share: the link, a test console, `prj.conf` and board files. `tests` runs both as a simulated network with the [link broker](../../docs/source/link_broker/index.rst), following `topology.yaml`.
 

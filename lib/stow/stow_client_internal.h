@@ -154,13 +154,13 @@ struct stow_client_peer
 //**********************************************************
 
 /**
- * @brief Get the client endpoint a peer's session is on
+ * @brief Get the client a peer's session belongs to
  *
  * @param peer The peer
  *
- * @return The endpoint
+ * @return The client
  */
-static inline const struct stow_client_endpoint* peer_endpoint(const struct stow_client_peer* peer)
+static inline const struct stow_client* peer_client(const struct stow_client_peer* peer)
 {
     return peer->session.context;
 }
@@ -175,7 +175,7 @@ static inline const struct stow_client_endpoint* peer_endpoint(const struct stow
  */
 static inline const struct stow_client_item* peer_item(const struct stow_client_peer* peer, uint16_t id)
 {
-    return &peer_endpoint(peer)->schema->items[id];
+    return &peer_client(peer)->schema->items[id];
 }
 
 /**
@@ -187,7 +187,7 @@ static inline const struct stow_client_item* peer_item(const struct stow_client_
  */
 static inline uint16_t peer_item_count(const struct stow_client_peer* peer)
 {
-    return peer_endpoint(peer)->schema->item_count;
+    return peer_client(peer)->schema->item_count;
 }
 
 /**

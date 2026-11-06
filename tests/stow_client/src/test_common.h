@@ -63,7 +63,7 @@ struct test_hook_event
  */
 struct test_link
 {
-    const struct stow_client_endpoint* client;
+    const struct stow_client* client;
     struct stow_transport to_server;
     struct stow_transport to_client;
     struct stow_connection client_end;
@@ -93,27 +93,26 @@ struct test_async
 void test_reset(void);
 
 /**
- * @brief Client endpoint for peers bound with the test schema
+ * @brief Client for peers bound with the test schema
  */
-extern const struct stow_client_endpoint test_peer_client;
+extern const struct stow_client test_peer_client;
 
 /**
- * @brief Client endpoint for peers bound with the variant schema
+ * @brief Client for peers bound with the variant schema
  */
-extern const struct stow_client_endpoint test_variant_client;
+extern const struct stow_client test_variant_client;
 
 /**
- * @brief Open a new link on a client endpoint and wait for its connected hook
+ * @brief Open a new link with a client and wait for its connected hook
  *
  * @param link Link to set up
- * @param client Client endpoint the session opens on
+ * @param client Client the session opens with
  * @param roles Roles the server grants the session
  *
  * @return A reference to the connected peer
  * @acquires stow_client_peer return
  */
-struct stow_client_peer* test_connect(
-    struct test_link* link, const struct stow_client_endpoint* client, stow_role_t roles);
+struct stow_client_peer* test_connect(struct test_link* link, const struct stow_client* client, stow_role_t roles);
 
 /**
  * @brief Close both ends of a link and release the peer
@@ -169,9 +168,9 @@ void test_unblock_disconnected(void);
  * @brief Prepare a link and open its client end's connection, with no client session and no server end
  *
  * @param link Link to set up
- * @param client Client endpoint the link's client sessions open with
+ * @param client Client the link's client sessions open with
  */
-void test_link_init(struct test_link* link, const struct stow_client_endpoint* client);
+void test_link_init(struct test_link* link, const struct stow_client* client);
 
 /**
  * @brief Open a client session on the client end of a link
