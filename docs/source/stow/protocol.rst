@@ -1,13 +1,11 @@
-=============
-Stow Protocol
-=============
+==================
+Protocol Reference
+==================
 
 Overview
 ========
 
-The Stow Protocol allows external clients to discover and interact with items in the Stow.
-
-Gantry provides an implementation of the Stow Protocol where the firmware acts as a server containing a Stow. External clients can use the Stow protocol to interact with the firmware's Stow. A Python client implementation is provided as an example available under ``python/stow-client``.
+The Stow Protocol lets external clients discover and interact with the items in a device's Stow. The firmware is the server (see :doc:`server`), and this page describes what a client sends and receives. Each message is one `CBOR <https://cbor.io/>`_ array, and a transport carries each one whole, for example as a COBS frame over a serial link. The Python Stow client is a complete client implementation.
 
 Key Features
 ------------
@@ -168,7 +166,7 @@ Client Interaction
 Connecting to the Stow
 ----------------------
 
-External clients send Hello to verify the protocol version and learn the server's limits, the session's roles and the ``StowHash``. The hash tells the client whether it already has the Stow description cached. The Python Stow client provides an example of caching descriptions.
+External clients send Hello to verify the protocol version and learn the server's limits, the session's roles and the ``StowHash``. The hash tells the client whether it already has the Stow description cached.
 
 .. mermaid::
 
@@ -263,7 +261,7 @@ Bit ``n`` of ``desc-read-perm`` and ``desc-write-perm`` is the role at index ``n
 Definition
 ==========
 
-``protocols/stow/stow.cddl`` is the normative definition of the protocol.
+This definition is normative.
 
 .. literalinclude:: ../../../protocols/stow/stow.cddl
    :language: text
