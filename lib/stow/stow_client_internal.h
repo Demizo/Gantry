@@ -137,16 +137,16 @@ struct peer_verify
  */
 struct stow_client_peer
 {
-    struct stow_session session;       /**< The session, whose references are the peer's */
-    uint32_t timeout_ms;               /**< Request timeout */
-    struct item_state* items;          /**< One entry per expected item */
-    struct stow_msg_items resolver;    /**< Maps the peer's item IDs to available items */
-    enum peer_state state;             /**< Connection state */
-    struct stow_client_peer_info info; /**< What the peer reported in its Hello Response */
-    struct k_spinlock lock;            /**< Guards the slots, tags and connection state */
-    struct k_sem slot_free;            /**< Given when a slot or tag may have freed */
-    struct peer_slots slots;           /**< Pending requests and tags */
-    struct peer_verify verify;         /**< Verification progress */
+    struct stow_session session;                           /**< The session, whose references are the peer's */
+    uint32_t timeout_ms;                                   /**< Request timeout */
+    struct item_state items[CONFIG_STOW_CLIENT_MAX_ITEMS]; /**< One entry per expected item */
+    struct stow_msg_items resolver;                        /**< Maps the peer's item IDs to available items */
+    enum peer_state state;                                 /**< Connection state */
+    struct stow_client_peer_info info;                     /**< What the peer reported in its Hello Response */
+    struct k_spinlock lock;                                /**< Guards the slots, tags and connection state */
+    struct k_sem slot_free;                                /**< Given when a slot or tag may have freed */
+    struct peer_slots slots;                               /**< Pending requests and tags */
+    struct peer_verify verify;                             /**< Verification progress */
 };
 
 //**********************************************************

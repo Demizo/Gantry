@@ -19,6 +19,9 @@
 #include <gantry/stow/types/stow_type_float.h>
 #include <gantry/stow/types/stow_type_int.h>
 #include <gantry/stow/types/stow_type_string.h>
+#include <zephyr/toolchain.h>
+
+BUILD_ASSERT({{ prefix | upper }}ID_COUNT > 0 && {{ prefix | upper }}ID_COUNT <= CONFIG_STOW_CLIENT_MAX_ITEMS, "CONFIG_STOW_CLIENT_MAX_ITEMS must hold every item of the {{ peer }} client schema");
 
 static const struct stow_client_item {{ prefix }}items[{{ prefix | upper }}ID_COUNT] = {
 {% for item in items %}

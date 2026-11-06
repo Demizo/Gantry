@@ -9,7 +9,7 @@
  * @brief Stow protocol server
  *
  * @details Answers each session's requests through the internal Stow API, and sends a subscribed session an Update
- * when its item changes. A session runtime instance carries the sessions and runs the server's thread.
+ * when its item changes. The server's thread drains a session runtime instance that carries the sessions.
  *
  * @author Demizo (demizodemazo@gmail.com)
  *
@@ -27,7 +27,6 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/errno.h>
-#include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net_buf.h>
@@ -69,7 +68,8 @@ typedef int (*apply_fn)(struct protocol_session* session, const struct stow_msg_
 //* Static Function Declarations
 //**********************************************************
 
-static void handle_message(struct stow_session* base, const struct net_buf* rx);
+static void run_server(void* p1, void* p2, void* p3);
+static void handle_message(struct protocol_session* session, const struct net_buf* rx);
 static void answer(struct protocol_session* session, const struct net_buf* rx, struct stow_msg_writer* writer);
 static void dispatch_request(
     struct protocol_session* session, struct stow_msg_reader* reader, const struct stow_msg* req,
@@ -91,17 +91,16 @@ static int apply_unsubscribe(struct protocol_session* session, const struct stow
 static void reply_error(struct stow_msg_writer* writer, uint8_t tag, int err, uint32_t item, uint32_t index);
 static int resolve_item(const struct stow_msg_items* items, struct stow_msg_entry* entry);
 
-static void open_session(struct stow_session* base);
+static void open_session(struct protocol_session* session);
 #ifdef CONFIG_STOW_PROTOCOL_RESPONSE_CHECK
 static void check_responses_fit(struct protocol_session* session);
 #endif
-static void close_session(struct stow_session* base);
-static void change_roles(struct stow_session* base, uint32_t roles, struct net_buf* buf);
-static void handle_update(struct stow_session* base, event_t* event);
+static void close_session(struct protocol_session* session);
+static void change_roles(struct protocol_session* session, stow_role_t roles);
+static void handle_update(struct protocol_session* session, event_t* event);
 static void emit_update(struct protocol_session* session, enum stow_item_id id, data_value_t value);
 static void remove_subscription(struct protocol_session* session, enum stow_item_id id);
 static void on_stow_update(event_t* event);
-static int start_server(void);
 
 //**********************************************************
 //* Static Variable Definitions
@@ -132,48 +131,72 @@ static uint16_t item_subscription_counts[STOW_ID_COUNT];
 static const struct stow_msg_items server_items = { .resolve = resolve_item };
 
 /**
- * @brief What the server does with its sessions
+ * @brief The server's sessions, one per open connection
  */
-static const struct stow_runtime_role server_role = {
-    .opened = open_session,
-    .closed = close_session,
-    .receive = handle_message,
-    .work = change_roles,
-    .update = handle_update,
-};
+STOW_RUNTIME_DEFINE(stow_protocol_runtime, sessions, base, CONFIG_STOW_PROTOCOL_QUEUE_SIZE);
 
 /**
- * @brief The server's session runtime instance and thread
+ * @brief The server's thread
  */
-STOW_RUNTIME_DEFINE(
-    stow_protocol_runtime, server_role, sessions, base, CONFIG_STOW_PROTOCOL_QUEUE_SIZE,
-    CONFIG_STOW_PROTOCOL_THREAD_STACK_SIZE, CONFIG_STOW_PROTOCOL_THREAD_PRIORITY);
-
-/**
- * @brief Start the server at boot
- */
-SYS_INIT(start_server, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+K_THREAD_DEFINE(
+    stow_protocol_thread, CONFIG_STOW_PROTOCOL_THREAD_STACK_SIZE, run_server, NULL, NULL, NULL,
+    CONFIG_STOW_PROTOCOL_THREAD_PRIORITY, 0, 0);
 
 //**********************************************************
 //* Static Function Definitions
 //**********************************************************
 
+static void run_server(void* p1, void* p2, void* p3)
+{
+    ARG_UNUSED(p1);
+    ARG_UNUSED(p2);
+    ARG_UNUSED(p3);
+    struct stow_runtime_input input;
+    while (true)
+    {
+        if (stow_runtime_next(&stow_protocol_runtime, K_FOREVER, &input) != SUCCESS)
+        {
+            continue;
+        }
+        struct protocol_session* session = CONTAINER_OF(input.session, struct protocol_session, base);
+        switch (input.kind)
+        {
+            case STOW_RUNTIME_OPENED:
+                open_session(session);
+                break;
+            case STOW_RUNTIME_CLOSED:
+                close_session(session);
+                break;
+            case STOW_RUNTIME_MESSAGE:
+                handle_message(session, input.buf);
+                break;
+            case STOW_RUNTIME_WORK:
+                change_roles(session, (stow_role_t)input.arg);
+                break;
+            case STOW_RUNTIME_BROADCAST:
+                handle_update(session, input.event);
+                break;
+        }
+        stow_runtime_done(&input);
+    }
+}
+
 /**
  * @brief Answer a received message
  *
- * @param base Session the message arrived on
+ * @param session Session the message arrived on
  * @param rx The message
  */
-static void handle_message(struct stow_session* base, const struct net_buf* rx)
+static void handle_message(struct protocol_session* session, const struct net_buf* rx)
 {
     struct stow_outgoing out;
-    int ret = stow_outgoing_begin(&out, base->connection, 0U);
+    int ret = stow_outgoing_begin(&out, session->base.connection, 0U);
     if (ret != SUCCESS)
     {
         LOG_ERR("No response buffer (%d)", ret);
         return;
     }
-    answer(CONTAINER_OF(base, struct protocol_session, base), rx, &out.writer);
+    answer(session, rx, &out.writer);
     ret = stow_outgoing_send(&out);
     if (ret != SUCCESS)
     {
@@ -488,12 +511,11 @@ static int resolve_item(const struct stow_msg_items* items, struct stow_msg_entr
 /**
  * @brief Take the roles the connection granted, before anything else for the session is handled
  *
- * @param base The session
+ * @param session The session
  */
-static void open_session(struct stow_session* base)
+static void open_session(struct protocol_session* session)
 {
-    struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
-    session->roles = (stow_role_t)POINTER_TO_UINT(base->context);
+    session->roles = (stow_role_t)POINTER_TO_UINT(session->base.context);
 #ifdef CONFIG_STOW_PROTOCOL_RESPONSE_CHECK
     check_responses_fit(session);
 #endif
@@ -530,9 +552,8 @@ static void check_responses_fit(struct protocol_session* session)
 }
 #endif
 
-static void close_session(struct stow_session* base)
+static void close_session(struct protocol_session* session)
 {
-    struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
     for (size_t id = 0; id < STOW_ID_COUNT; id++)
     {
         remove_subscription(session, (enum stow_item_id)id);
@@ -542,15 +563,12 @@ static void close_session(struct stow_session* base)
 /**
  * @brief Give a session new roles, revoking the subscriptions they cannot read
  *
- * @param base The session
+ * @param session The session
  * @param roles The new role bitmask
- * @param buf Unused
  */
-static void change_roles(struct stow_session* base, uint32_t roles, struct net_buf* buf)
+static void change_roles(struct protocol_session* session, stow_role_t roles)
 {
-    ARG_UNUSED(buf);
-    struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
-    session->roles = (stow_role_t)roles;
+    session->roles = roles;
 
     for (size_t id = 0; id < STOW_ID_COUNT; id++)
     {
@@ -568,12 +586,11 @@ static void change_roles(struct stow_session* base, uint32_t roles, struct net_b
 /**
  * @brief Send a session the Update in a Stow update event, if it is subscribed
  *
- * @param base The session
+ * @param session The session
  * @param event The Stow update event
  */
-static void handle_update(struct stow_session* base, event_t* event)
+static void handle_update(struct protocol_session* session, event_t* event)
 {
-    struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
     const struct stow_update_event_payload* payload = stow_update_payload(event);
     const enum stow_item_id id = (enum stow_item_id)payload->metadata->id;
 
@@ -584,7 +601,7 @@ static void handle_update(struct stow_session* base, event_t* event)
 
     if (!stow_can_read(session->roles, id))
     {
-        // Auto-revoke defensively in case the role handler missed it.
+        // Auto-revoke defensively in case a role change missed it.
         remove_subscription(session, id);
         return;
     }
@@ -635,8 +652,6 @@ static void on_stow_update(event_t* event)
         LOG_WRN("Event dropped, queue full");
     }
 }
-
-static int start_server(void) { return stow_runtime_start(&stow_protocol_runtime); }
 
 //**********************************************************
 //* Public Function Definitions

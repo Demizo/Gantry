@@ -231,9 +231,7 @@ struct stow_client_cb
  * @return SUCCESS when the session is open; its peer is reported through the @ref stow_client_cb.connected hooks
  * @return -ENOTCONN when the connection is not open
  * @return -EALREADY when the connection has a client session
- * @return -EINVAL for an empty schema
- * @return -ENOMEM when every one of the CONFIG_STOW_CLIENT_MAX_PEERS peers is open or still referenced, or no memory
- * is free
+ * @return -ENOMEM when every one of the CONFIG_STOW_CLIENT_MAX_PEERS peers is open or still referenced
  */
 int stow_client_open(const struct stow_client_endpoint* client, struct stow_connection* connection);
 

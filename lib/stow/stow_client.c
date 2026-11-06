@@ -8,8 +8,8 @@
  * @file
  * @brief Stow client
  *
- * @details A session runtime instance serves every peer. On its thread the client verifies peers, sends every request,
- * matches responses by tag and fails requests that time out or outlive their session.
+ * @details The client's thread drains a session runtime instance that carries every peer. On it the client verifies
+ * peers, sends every request, matches responses by tag and fails requests that time out or outlive their session.
  *
  * @author Demizo (demizodemazo@gmail.com)
  *
@@ -26,7 +26,6 @@
 #include <stddef.h>
 #include <string.h>
 #include <sys/errno.h>
-#include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/net_buf.h>
@@ -90,14 +89,12 @@ static void complete_request(
     const struct stow_msg* msg);
 static void handle_update(struct stow_client_peer* peer, struct stow_msg_reader* reader);
 
-static int accept_peer(struct stow_session* session);
-static void open_peer(struct stow_session* session);
-static void close_peer(struct stow_session* session);
-static void handle_rx(struct stow_session* session, const struct net_buf* buf);
-static void send_request(struct stow_session* session, uint32_t seq, struct net_buf* buf);
+static void run_client(void* p1, void* p2, void* p3);
+static void open_peer(struct stow_client_peer* peer);
+static void close_peer(struct stow_client_peer* peer);
+static void handle_rx(struct stow_client_peer* peer, const struct net_buf* buf);
+static void send_request(struct stow_client_peer* peer, uint32_t seq, struct net_buf* buf);
 static k_timeout_t expire_requests(void);
-static void free_items(struct stow_session* session);
-static int start_client(void);
 
 //**********************************************************
 //* Static Variable Definitions
@@ -119,33 +116,63 @@ DEFINE_EVENT_TYPE(EVENT_ID_STOW_CLIENT_RESULT, stow_client_result_event, result_
 static struct stow_client_peer peers[CONFIG_STOW_CLIENT_MAX_PEERS];
 
 /**
- * @brief What the client does with its sessions
+ * @brief The client's sessions, one per peer
  */
-static const struct stow_runtime_role client_role = {
-    .accept = accept_peer,
-    .opened = open_peer,
-    .closed = close_peer,
-    .receive = handle_rx,
-    .work = send_request,
-    .idle = expire_requests,
-    .freed = free_items,
-};
+STOW_RUNTIME_DEFINE(stow_client_runtime, peers, session, QUEUE_SIZE);
 
 /**
- * @brief The client's session runtime instance and thread
+ * @brief The client's thread
  */
-STOW_RUNTIME_DEFINE(
-    stow_client_runtime, client_role, peers, session, QUEUE_SIZE, CONFIG_STOW_CLIENT_THREAD_STACK_SIZE,
-    CONFIG_STOW_CLIENT_THREAD_PRIORITY);
-
-/**
- * @brief Start the client at boot
- */
-SYS_INIT(start_client, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+K_THREAD_DEFINE(
+    stow_client_thread, CONFIG_STOW_CLIENT_THREAD_STACK_SIZE, run_client, NULL, NULL, NULL,
+    CONFIG_STOW_CLIENT_THREAD_PRIORITY, 0, 0);
 
 //**********************************************************
 //* Static Function Definitions
 //**********************************************************
+
+/**
+ * @brief Handle each peer's inputs, and after each one fail the requests whose time is up
+ */
+static void run_client(void* p1, void* p2, void* p3)
+{
+    ARG_UNUSED(p1);
+    ARG_UNUSED(p2);
+    ARG_UNUSED(p3);
+    for (size_t i = 0; i < ARRAY_SIZE(peers); i++)
+    {
+        k_sem_init(&peers[i].slot_free, 0, 1);
+    }
+
+    struct stow_runtime_input input;
+    k_timeout_t timeout = K_FOREVER;
+    while (true)
+    {
+        if (stow_runtime_next(&stow_client_runtime, timeout, &input) == SUCCESS)
+        {
+            struct stow_client_peer* peer = CONTAINER_OF(input.session, struct stow_client_peer, session);
+            switch (input.kind)
+            {
+                case STOW_RUNTIME_OPENED:
+                    open_peer(peer);
+                    break;
+                case STOW_RUNTIME_CLOSED:
+                    close_peer(peer);
+                    break;
+                case STOW_RUNTIME_MESSAGE:
+                    handle_rx(peer, input.buf);
+                    break;
+                case STOW_RUNTIME_WORK:
+                    send_request(peer, input.arg, input.buf);
+                    break;
+                case STOW_RUNTIME_BROADCAST:
+                    break;
+            }
+            stow_runtime_done(&input);
+        }
+        timeout = expire_requests();
+    }
+}
 
 /**
  * @brief Encode a request
@@ -373,7 +400,7 @@ static int request(
  */
 static int request_sync(struct stow_client_peer* peer, const struct request* req, struct stow_client_value* values_out)
 {
-    if (k_is_in_isr() || stow_runtime_in_thread(&stow_client_runtime))
+    if (k_is_in_isr() || k_current_get() == stow_client_thread)
     {
         ASSERT(false, "Blocking Stow client calls are not allowed here");
         return -EWOULDBLOCK;
@@ -563,42 +590,21 @@ static void result_event_on_free(event_t* event)
 }
 
 /**
- * @brief Check a session's endpoint and give the peer its item table
- *
- * @return SUCCESS, -EINVAL for an empty schema, or -ENOMEM
+ * @brief Take the client endpoint's timeout and resolve with the peer's items, then start verifying the peer
  */
-static int accept_peer(struct stow_session* session)
+static void open_peer(struct stow_client_peer* peer)
 {
-    struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
     const struct stow_client_endpoint* client = peer_endpoint(peer);
-    if (client->schema == NULL || client->schema->item_count == 0U)
-    {
-        return -EINVAL;
-    }
-
-    void* items = MEM_ALLOC(client->schema->item_count * sizeof(struct item_state));
-    if (items == NULL)
-    {
-        return -ENOMEM;
-    }
     peer->timeout_ms = (client->timeout_ms != 0U) ? client->timeout_ms : CONFIG_STOW_CLIENT_TIMEOUT_MS;
-    peer->items = items;
     peer->resolver = (struct stow_msg_items){ .resolve = resolve_item };
-    PASS_OWNERSHIP(items);
-    return SUCCESS;
-}
-
-static void open_peer(struct stow_session* session)
-{
-    z_stow_client_verify_start(CONTAINER_OF(session, struct stow_client_peer, session));
+    z_stow_client_verify_start(peer);
 }
 
 /**
  * @brief Fail every pending request, then report the close through the hooks
  */
-static void close_peer(struct stow_session* session)
+static void close_peer(struct stow_client_peer* peer)
 {
-    struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
     enum peer_state previous = peer->state;
 
     k_spinlock_key_t key = k_spin_lock(&peer->lock);
@@ -622,9 +628,8 @@ static void close_peer(struct stow_session* session)
     }
 }
 
-static void handle_rx(struct stow_session* session, const struct net_buf* buf)
+static void handle_rx(struct stow_client_peer* peer, const struct net_buf* buf)
 {
-    struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
     if (peer->state != PEER_VERIFYING && peer->state != PEER_READY)
     {
         LOG_WRN("Dropping a message from a peer that failed verification");
@@ -669,13 +674,12 @@ static void handle_rx(struct stow_session* session, const struct net_buf* buf)
 /**
  * @brief Send a queued request, unless its slot was cancelled or failed
  *
- * @param session The peer's session
+ * @param peer The peer
  * @param seq Sequence number the slot had when the request was queued
  * @param buf The request
  */
-static void send_request(struct stow_session* session, uint32_t seq, struct net_buf* buf)
+static void send_request(struct stow_client_peer* peer, uint32_t seq, struct net_buf* buf)
 {
-    struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
     k_spinlock_key_t key = k_spin_lock(&peer->lock);
     struct slot* slot = z_stow_client_slot_find_queued(peer, seq);
     k_spin_unlock(&peer->lock, key);
@@ -707,23 +711,6 @@ static k_timeout_t expire_requests(void)
         deadline = MIN(deadline, z_stow_client_slots_deadline(peer));
     }
     return (deadline == INT64_MAX) ? K_FOREVER : K_MSEC(MAX(deadline - k_uptime_get(), 0));
-}
-
-static void free_items(struct stow_session* session)
-{
-    struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
-    void* items = peer->items;
-    peer->items = NULL;
-    MEM_UNREF(items);
-}
-
-static int start_client(void)
-{
-    for (size_t i = 0; i < ARRAY_SIZE(peers); i++)
-    {
-        k_sem_init(&peers[i].slot_free, 0, 1);
-    }
-    return stow_runtime_start(&stow_client_runtime);
 }
 
 //**********************************************************

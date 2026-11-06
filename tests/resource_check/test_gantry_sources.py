@@ -51,13 +51,13 @@ def test_removing_a_pass_ownership_marker_is_reported(tmp_path, library_annotati
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_client.c",
-        "PASS_OWNERSHIP(items);",
+        LIB / "stow" / "stow_runtime.c",
+        "PASS_OWNERSHIP(buf);",
         "",
     )
 
     assert any(
-        "'items'" in finding.text and "not released" in finding.text
+        "'buf'" in finding.text and "not released" in finding.text
         for finding in findings
     )
 
@@ -185,22 +185,23 @@ def test_discarding_an_allocation_is_reported(tmp_path, library_annotations):
 
 def test_allocating_over_a_held_block_is_reported(tmp_path, library_annotations):
     alloc = (
-        "items = MEM_ALLOC(client->schema->item_count * sizeof(struct item_state));\n"
-        "    if (items == NULL)\n"
-        "    {\n"
-        "        return -ENOMEM;\n"
-        "    }\n"
+        "ids_copy = MEM_ALLOC(req->count * sizeof(uint16_t));\n"
+        "        if (ids_copy == NULL)\n"
+        "        {\n"
+        "            EVENT_UNREF(result);\n"
+        "            return -ENOBUFS;\n"
+        "        }\n"
     )
     findings = _check_mutated(
         tmp_path,
         library_annotations,
         LIB / "stow" / "stow_client.c",
-        f"void* {alloc}",
-        f"void* {alloc}    {alloc}",
+        alloc,
+        f"{alloc}        {alloc}",
     )
 
     assert any(
-        "'items'" in finding.text and "while it may still hold" in finding.text
+        "'ids_copy'" in finding.text and "while it may still hold" in finding.text
         for finding in findings
     )
 
@@ -247,16 +248,50 @@ def test_an_outgoing_message_neither_sent_nor_dropped_is_reported(
     assert any("'out'" in f.text and "not released" in f.text for f in findings)
 
 
-def test_keeping_a_borrowed_buffer_is_reported(tmp_path, library_annotations):
+def test_keeping_the_buffer_of_a_dropped_entry_is_reported(
+    tmp_path, library_annotations
+):
+    drop = 'LOG_WRN("Dropped an entry queued for a session that closed");'
     findings = _check_mutated(
         tmp_path,
         library_annotations,
         LIB / "stow" / "stow_runtime.c",
-        "deliver(runtime, &entry, buf);\n    release_buf(buf);",
-        "deliver(runtime, &entry, buf);",
+        f"{drop}\n        release_buf(buf);",
+        drop,
     )
 
     assert any("'buf'" in f.text and "not released" in f.text for f in findings)
+
+
+def test_a_loop_path_that_skips_handing_back_an_input_is_reported(
+    tmp_path, library_annotations
+):
+    done = "        stow_runtime_done(&input);\n"
+    findings = _check_mutated(
+        tmp_path,
+        library_annotations,
+        LIB / "stow" / "stow_protocol.c",
+        done,
+        "        if (input.kind == STOW_RUNTIME_WORK)\n"
+        "        {\n"
+        "            continue;\n"
+        "        }\n" + done,
+    )
+
+    assert any("'input'" in f.text for f in findings)
+
+
+def test_handing_back_an_input_twice_is_reported(tmp_path, library_annotations):
+    done = "        stow_runtime_done(&input);\n"
+    findings = _check_mutated(
+        tmp_path,
+        library_annotations,
+        LIB / "stow" / "stow_protocol.c",
+        done,
+        done + done,
+    )
+
+    assert any("'input' released twice" in f.text for f in findings)
 
 
 def test_keeping_a_set_entry_is_reported(tmp_path, library_annotations):

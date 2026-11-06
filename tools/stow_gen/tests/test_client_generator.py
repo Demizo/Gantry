@@ -100,6 +100,15 @@ def test_every_name_is_prefixed(tmp_path):
     assert "peer_Mode_enum_values" in files["generated_peer_struct_Inner.c"]
 
 
+def test_the_item_count_is_checked_against_the_peer_table_at_build_time(tmp_path):
+    source = generated(tmp_path)["generated_peer_stow_client.c"]
+
+    assert (
+        "BUILD_ASSERT(PEER_ID_COUNT > 0 && PEER_ID_COUNT <= CONFIG_STOW_CLIENT_MAX_ITEMS"
+        in source
+    )
+
+
 def test_builtin_items_are_bound_with_every_item(tmp_path):
     header = generated(tmp_path)["generated_peer_stow_client.h"]
 

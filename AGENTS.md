@@ -28,6 +28,7 @@ The rest of this document is guidance for contributing to and using the repo. Th
 - **Stow** the central store of device information, state, and configuration
 - **item** an entry in the Stow, with a type, storage, permissions, and constraints
 - **connection** one carrier session carrying Stow in both directions (`struct stow_connection`); a transport embeds one per carrier session
+- **session runtime** owns a side's Stow sessions, the signals that open and close them, and their queue; the server and the client each drain theirs in their own thread's loop
 
 ## Ways to hurt yourself
 

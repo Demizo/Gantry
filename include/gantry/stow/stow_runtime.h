@@ -6,11 +6,12 @@
 
 /**
  * @file
- * @brief Stow's internal session runtime, which the Stow server and client are instances of
+ * @brief Stow's internal session runtime, which the Stow server and client each drain
  *
- * @details An instance owns a table of sessions, a thread and a queue. A connection opens, closes and delivers to
- * its session on an instance. The instance's role is a table of handlers the thread calls: a message arrived, a session
- * opened or closed, posted work is due, or a broadcast event must reach each session.
+ * @details An instance owns a table of sessions, the signals that open and close them, and a queue. A connection
+ * opens, closes and delivers to its session on an instance from its transport's context. The side that owns the
+ * instance takes each input in its own thread's loop with @ref stow_runtime_next and hands it back with
+ * @ref stow_runtime_done.
  *
  * @author Demizo (demizodemazo@gmail.com)
  *
@@ -40,9 +41,9 @@ struct stow_connection;
 struct stow_runtime;
 
 /**
- * @brief A session, embedded in the role's per-session struct
+ * @brief A session, embedded in the side's per-session struct
  *
- * @details Roles read the first two fields; the rest belong to the runtime.
+ * @details The side reads the first two fields; the rest belong to the runtime.
  */
 struct stow_session
 {
@@ -58,95 +59,35 @@ struct stow_session
 };
 
 /**
- * @brief What an instance does with its sessions
- *
- * @details Handlers run on the instance's thread, except @ref stow_runtime_role.accept and
- * @ref stow_runtime_role.freed. A role sets @ref stow_runtime_role.receive, and sets @ref stow_runtime_role.work or
- * @ref stow_runtime_role.update when it posts or broadcasts; any other handler may be NULL. Buffers and events handed
- * to a handler are borrowed, and the runtime releases them when it returns.
+ * @brief What an input tells the side
  */
-struct stow_runtime_role
+enum stow_runtime_input_kind
 {
-    /**
-     * @brief Check a session that is opening, in the transport's context
-     *
-     * @details Must not block. Lookups do not see the session yet.
-     *
-     * @param session The session
-     *
-     * @return SUCCESS to open it, otherwise the error the open fails with
-     */
-    int (*accept)(struct stow_session* session);
+    STOW_RUNTIME_OPENED,    /**< The session opened; its first input */
+    STOW_RUNTIME_CLOSED,    /**< The session closed; only for a session that was OPENED */
+    STOW_RUNTIME_MESSAGE,   /**< A message arrived, in @ref stow_runtime_input.buf */
+    STOW_RUNTIME_WORK,      /**< Work from @ref stow_runtime_post, in @ref stow_runtime_input.arg and .buf */
+    STOW_RUNTIME_BROADCAST, /**< An event from @ref stow_runtime_broadcast, one input per open session */
+};
 
-    /**
-     * @brief A session opened, before anything else for it arrives
-     *
-     * @param session The session
-     */
-    void (*opened)(struct stow_session* session);
-
-    /**
-     * @brief A session closed; called if and only if @ref stow_runtime_role.opened was
-     *
-     * @param session The session
-     */
-    void (*closed)(struct stow_session* session);
-
-    /**
-     * @brief Handle a message
-     *
-     * @param session Session the message arrived on
-     * @param msg The message
-     */
-    void (*receive)(struct stow_session* session, const struct net_buf* msg);
-
-    /**
-     * @brief Do work queued with @ref stow_runtime_post
-     *
-     * @param session The session
-     * @param arg The posted argument
-     * @param buf The posted buffer, or NULL
-     */
-    void (*work)(struct stow_session* session, uint32_t arg, struct net_buf* buf);
-
-    /**
-     * @brief Pass an event queued with @ref stow_runtime_broadcast to one opened session
-     *
-     * @param session The session
-     * @param event The event, the same for every session
-     */
-    void (*update)(struct stow_session* session, event_t* event);
-
-    /**
-     * @brief Called after each pass over the signals and the queue
-     *
-     * @return Longest the thread waits before the next pass
-     */
-    k_timeout_t (*idle)(void);
-
-    /**
-     * @brief The last reference to a session was released, on any thread; must not block
-     *
-     * @details The session's slot is reused only after this returns.
-     *
-     * @param session The session
-     */
-    void (*freed)(struct stow_session* session);
+/**
+ * @brief One thing for the side to handle, from @ref stow_runtime_next
+ */
+struct stow_runtime_input
+{
+    enum stow_runtime_input_kind kind; /**< What happened */
+    struct stow_session* session;      /**< The session it happened to */
+    uint32_t arg;                      /**< Argument of WORK */
+    struct net_buf* buf;               /**< Message, or WORK's buffer or NULL; borrowed until stow_runtime_done */
+    event_t* event;                    /**< BROADCAST's event; borrowed until stow_runtime_done */
 };
 
 /** @cond INTERNAL_HIDDEN */
 
-enum stow_runtime_entry_kind
-{
-    STOW_RUNTIME_MESSAGE,
-    STOW_RUNTIME_WORK,
-    STOW_RUNTIME_BROADCAST,
-};
-
 /* An entry in an instance's queue, which owns its buffer or event */
 struct stow_runtime_entry
 {
-    enum stow_runtime_entry_kind kind;
+    enum stow_runtime_input_kind kind;
     struct stow_session* session;
     uint32_t generation;
     uint32_t arg;
@@ -165,19 +106,13 @@ struct stow_runtime_entry
 struct stow_runtime
 {
     /** @cond INTERNAL_HIDDEN */
-    const struct stow_runtime_role* role;
     struct stow_session* sessions;
     size_t session_size;
     size_t session_count;
-    k_thread_stack_t* stack;
-    size_t stack_size;
-    int priority;
-    const char* name;
     struct k_spinlock lock; /* Guards membership, signals and generations */
     struct k_msgq queue;
     struct k_sem wake;
-    struct k_thread thread;
-    bool started;
+    size_t broadcast_next; /* Slot the broadcast at the head of the queue reaches next */
     /** @endcond */
 };
 
@@ -186,31 +121,22 @@ struct stow_runtime
 //**********************************************************
 
 /**
- * @brief Define an instance, with its own thread and queue
+ * @brief Define an instance
  *
- * @param _name Name of the instance and its thread
- * @param _role The @ref stow_runtime_role
- * @param _sessions The role's array of per-session structs
+ * @param _name Name of the instance
+ * @param _sessions The side's array of per-session structs
  * @param _member Name of the @ref stow_session in each struct
  * @param _queue_size Number of entries the queue holds
- * @param _stack_size Stack size of the thread
- * @param _priority Priority of the thread
  */
-#define STOW_RUNTIME_DEFINE(_name, _role, _sessions, _member, _queue_size, _stack_size, _priority)                   \
+#define STOW_RUNTIME_DEFINE(_name, _sessions, _member, _queue_size)                                                  \
     static char __aligned(sizeof(void*)) _name##_queue_buffer[(_queue_size) * sizeof(struct stow_runtime_entry)];    \
-    static K_THREAD_STACK_DEFINE(_name##_stack, _stack_size);                                                        \
     struct stow_runtime _name = {                                                                                    \
-        .role = &(_role),                                                                                            \
         .sessions = &(_sessions)[0]._member,                                                                         \
         .session_size = sizeof((_sessions)[0]),                                                                      \
         .session_count = ARRAY_SIZE(_sessions),                                                                      \
         .queue =                                                                                                     \
             Z_MSGQ_INITIALIZER(_name.queue, _name##_queue_buffer, sizeof(struct stow_runtime_entry), (_queue_size)), \
         .wake = Z_SEM_INITIALIZER(_name.wake, 0, 1),                                                                 \
-        .stack = _name##_stack,                                                                                      \
-        .stack_size = K_THREAD_STACK_SIZEOF(_name##_stack),                                                          \
-        .priority = (_priority),                                                                                     \
-        .name = #_name,                                                                                              \
     }
 
 //**********************************************************
@@ -222,12 +148,11 @@ struct stow_runtime
  *
  * @param runtime The instance
  * @param connection The connection
- * @param context What the session is opened with, for the role to read from @ref stow_session.context
+ * @param context What the session is opened with, for the side to read from @ref stow_session.context
  *
  * @return SUCCESS when the session is open
  * @return -EALREADY when the connection has a session open on the instance
  * @return -ENOMEM when every session of the instance is open or still referenced
- * @return the role's @ref stow_runtime_role.accept error
  */
 int stow_runtime_open(struct stow_runtime* runtime, struct stow_connection* connection, const void* context);
 
@@ -249,26 +174,41 @@ void stow_runtime_close(struct stow_runtime* runtime, struct stow_connection* co
 void stow_runtime_receive(struct stow_runtime* runtime, struct stow_connection* connection, struct net_buf* buf);
 
 /**
- * @brief Start an instance's thread
+ * @brief Take the next input, waiting for one until @p timeout
  *
- * @details Sessions that open before it starts are handled once it does.
+ * @details One thread per instance calls it. Signals come before queued entries, every close before any open, and a
+ * session's OPENED before anything else for it. An entry for a session that closed since it was queued is released
+ * here and never handed out.
  *
  * @param runtime The instance
+ * @param timeout Longest to wait
+ * @param[out] input The input, for @ref stow_runtime_done
  *
- * @return SUCCESS when the thread is started
- * @return -EALREADY when it already was
+ * @return SUCCESS when @p input holds an input
+ * @return -EAGAIN when none came before @p timeout
+ * @acquires stow_runtime_input input on-success
  */
-int stow_runtime_start(struct stow_runtime* runtime);
+int stow_runtime_next(struct stow_runtime* runtime, k_timeout_t timeout, struct stow_runtime_input* input);
 
 /**
- * @brief Queue work for an open session, delivered to @ref stow_runtime_role.work on the instance's thread
+ * @brief Hand back an input, releasing what it borrowed
  *
- * @details Work for a session that closes first is released without reaching the role.
+ * @details After CLOSED this also drops the open session's reference.
+ *
+ * @param input The input
+ * @releases stow_runtime_input input
+ */
+void stow_runtime_done(struct stow_runtime_input* input);
+
+/**
+ * @brief Queue work for a connection's open session, handed out as WORK
+ *
+ * @details Work for a session that closes first is released without being handed out.
  *
  * @param runtime The instance
  * @param connection Connection whose session the work is for
- * @param arg Passed to the role
- * @param buf Lent to the role, or NULL; ownership is always taken
+ * @param arg Handed out in @ref stow_runtime_input.arg
+ * @param buf Handed out in @ref stow_runtime_input.buf, or NULL; ownership is always taken
  *
  * @return SUCCESS when the work is queued
  * @return -ENOTCONN when @p connection has no session open on the instance
@@ -279,7 +219,7 @@ int stow_runtime_post(
     struct stow_runtime* runtime, struct stow_connection* connection, uint32_t arg, struct net_buf* buf);
 
 /**
- * @brief Queue an event for @ref stow_runtime_role.update, called once for each opened session
+ * @brief Queue an event, handed out as one BROADCAST for each open session
  *
  * @param runtime The instance
  * @param event The event; ownership is always taken
@@ -289,18 +229,6 @@ int stow_runtime_post(
  * @releases memory event
  */
 int stow_runtime_broadcast(struct stow_runtime* runtime, event_t* event);
-
-/**
- * @brief Check whether the caller runs on an instance's thread
- *
- * @param runtime The instance
- *
- * @return true on the instance's thread
- */
-static inline bool stow_runtime_in_thread(const struct stow_runtime* runtime)
-{
-    return k_current_get() == &runtime->thread;
-}
 
 /**
  * @brief Take a reference to a session, keeping its slot from reuse after it closes

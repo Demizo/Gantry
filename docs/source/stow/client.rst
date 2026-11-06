@@ -23,7 +23,7 @@ A client is built against the peer's schema, or only the items it uses:
      ITEMS      BatteryLevel LedMode
    )
 
-The peer's schema is composed and validated as in the peer's own build. ``generated_device_stow_client.h`` holds an ID per item (``DEVICE_ID_BATTERY_LEVEL``), the table ``device_stow_client_schema``, constraint and role constants, and the peer's enums and structs, all under the prefix. A peer enum or struct identical to one in the local Stow is the local type, so ``device_Point_t`` is ``Point_t`` and needs no cast. Naming an item the peer's schema does not have fails the build.
+The peer's schema is composed and validated as in the peer's own build. ``generated_device_stow_client.h`` holds an ID per item (``DEVICE_ID_BATTERY_LEVEL``), the table ``device_stow_client_schema``, constraint and role constants, and the peer's enums and structs, all under the prefix. A peer enum or struct identical to one in the local Stow is the local type, so ``device_Point_t`` is ``Point_t`` and needs no cast. Naming an item the peer's schema does not have fails the build. So does binding more items than ``CONFIG_STOW_CLIENT_MAX_ITEMS``, which sizes each peer's item table.
 
 Connecting
 ==========

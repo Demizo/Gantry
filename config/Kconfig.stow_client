@@ -18,6 +18,14 @@ config STOW_CLIENT_MAX_PEERS
       A closed peer still referenced by the app or by events counts
       against this limit.
 
+config STOW_CLIENT_MAX_ITEMS
+    int "Maximum items a Stow client expects a peer to have"
+    range 1 65535
+    default 16
+    help
+      Sizes each peer's item table. A client schema with more items
+      fails to build.
+
 config STOW_CLIENT_MAX_PENDING
     int "Maximum requests in flight per peer"
     range 1 24
