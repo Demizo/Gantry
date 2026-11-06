@@ -67,6 +67,8 @@ Every request carries a tag as its second element: an unsigned integer from ``0`
 
 Update is unsolicited and its tag is ``null``.
 
+.. _stow-delivery:
+
 Delivery
 --------
 

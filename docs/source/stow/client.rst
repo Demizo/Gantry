@@ -1,18 +1,15 @@
-===========
-Stow Client
-===========
+=============================
+Reading Another Device's Stow
+=============================
 
-Overview
-========
+The Stow client lets firmware get, set and subscribe to the items of a peer device's Stow, over a connection to that peer's Stow server. Values are the same ``data_value_t`` as local Stow items.
 
-The Stow client lets firmware read, write and subscribe to the Stow of a peer device. It runs over the same transport contract as the Stow protocol server (see :doc:`protocol`), and values use the same ``data_value_t`` and per-type codecs as local Stow items.
-
-The client is enabled with ``CONFIG_STOW_CLIENT``, independently of the local Stow (``CONFIG_GANTRY_STOW``) and the server (``CONFIG_STOW_PROTOCOL``). A client-only build needs no ``stow.yaml`` of its own.
+The client is enabled with ``CONFIG_STOW_CLIENT``, independently of the local Stow (``CONFIG_GANTRY_STOW``) and the server (``CONFIG_STOW_PROTOCOL``). A client-only build, with ``CONFIG_GANTRY_STOW=n``, needs no ``stow.yaml`` of its own.
 
 Building Against a Peer
 =======================
 
-A client is built against the peer's schema, or only the items it uses:
+A client is built against the peer's schema, or only the items it uses. The app's ``CMakeLists.txt`` names the peer's schema and a prefix:
 
 .. code-block:: cmake
 
@@ -23,92 +20,103 @@ A client is built against the peer's schema, or only the items it uses:
      ITEMS      BatteryLevel LedMode
    )
 
-The peer's schema is composed and validated as in the peer's own build. ``generated_device_stow_client.h`` holds an ID per item (``DEVICE_ID_BATTERY_LEVEL``), the table ``device_stow_client_schema``, constraint and role constants, and the peer's enums and structs, all under the prefix. A peer enum or struct identical to one in the local Stow is the local type, so ``device_Point_t`` is ``Point_t`` and needs no cast. Naming an item the peer's schema does not have fails the build. So does binding more items than ``CONFIG_STOW_CLIENT_MAX_ITEMS``, which sizes each peer's item table.
+The peer's schema is composed and validated as in the peer's own build. The app includes ``generated_device_stow_client.h``, which holds an ID per item (``DEVICE_ID_BATTERY_LEVEL``), the schema ``device_stow_client_schema``, and the peer's enums and structs, all under the prefix. A peer enum or struct identical to one in the local Stow is the local type, so ``device_Point_t`` is ``Point_t``. A client of more than ``CONFIG_STOW_CLIENT_MAX_ITEMS`` items fails to build.
 
 Connecting
 ==========
 
-A client holds the schema peers are checked against. The app opens a client session with it on an open connection, and each session is a peer. Over COBS, the app opens the client session once the link is up:
+A client is defined once, with the schema its peers are checked against. The app opens a client session on an open connection to the peer, and each session is a peer. Here the connection is the COBS transport's, opened with no roles, so the peer can use none of this device's items (see :doc:`server`):
 
 .. code-block:: c
 
    STOW_CLIENT_DEFINE(device_client, &device_stow_client_schema, 0);
 
-   static struct stow_cobs_transport device_link;
-   static const struct stow_cobs_transport_config device_link_config = {
-       /* pools and write callback */
-   };
-
-   stow_cobs_transport_init(&device_link, &device_link_config);
-   stow_cobs_transport_open(&device_link, STOW_ROLE_GUEST);
+   stow_cobs_transport_open(&device_link, 0);
    stow_client_open(&device_client, &device_link.connection);
 
-The app closes the client session with ``stow_client_close``, or the whole connection with ``stow_cobs_transport_close``; the client never does. A device can be server and client on one connection, and when a client-enabled peer has no server, it answers the Hello with UNKNOWN_MSG and ``connected`` reports ``-EPROTO``. Up to ``CONFIG_STOW_CLIENT_MAX_PEERS`` peers can exist at once, counting closed peers still referenced by the app or by events.
+When the session opens, the client checks the peer's items by name, type and constraints. :any:`stow_client_availability` says whether an item can be used, and the peer's schema should follow the :ref:`compatibility rule <stow-compatibility>`.
 
-When a session opens, the client verifies the peer: it sends Hello, then Describe filtered to the bound names, and matches items by name. An item is available when its type and constraints match exactly, missing when the peer lacks it and incompatible otherwise. Requests naming a missing or incompatible item fail with ``-ENOTSUP``. An item whose description is too large for the peer to send is incompatible. Peer schemas must follow the :ref:`compatibility rule <stow-compatibility>`.
-
-Hooks are registered statically and run on the client thread. A peer is borrowed inside the ``connected`` and ``disconnected`` hooks; take a reference with ``stow_client_peer_ref`` to keep it, and release it with ``stow_client_peer_unref``.
+The client reports each peer to the hooks registered with :any:`STOW_CLIENT_CB_DEFINE`. A hook records the peer state its module needs, and anything it queues about a peer is only a wake-up, since a full queue drops it. Here the ``connected`` hook keeps a reference to the peer and wakes the module, and ``disconnected`` drops it:
 
 .. code-block:: c
 
+   K_MUTEX_DEFINE(device_lock);
+   K_SEM_DEFINE(device_wake, 0, 1);
    static struct stow_client_peer* device;
+   static atomic_t device_changed;
 
    static void on_connected(struct stow_client_peer* peer, int err)
    {
        if (err != SUCCESS)
        {
-           LOG_ERR("Device could not be verified (%d)", err);
-           stow_client_close(&device_link.connection);
+           stow_client_close(stow_client_peer_connection(peer));
            return;
        }
+       k_mutex_lock(&device_lock, K_FOREVER);
+       stow_client_peer_unref(device);
        stow_client_peer_ref(peer);
        device = peer;
+       PASS_OWNERSHIP(peer);
+       k_mutex_unlock(&device_lock);
+
+       atomic_set(&device_changed, 1);
+       k_sem_give(&device_wake);
    }
 
    static void on_disconnected(struct stow_client_peer* peer)
    {
-       stow_client_peer_unref(device);
-       device = NULL;
+       k_mutex_lock(&device_lock, K_FOREVER);
+       if (device == peer)
+       {
+           stow_client_peer_unref(device);
+           device = NULL;
+       }
+       k_mutex_unlock(&device_lock);
    }
 
-   STOW_CLIENT_CB_DEFINE(app_hooks) = {
+   STOW_CLIENT_CB_DEFINE(device_hooks) = {
        .connected = on_connected,
        .disconnected = on_disconnected,
    };
 
-``disconnected`` follows only a successful ``connected``, and a referenced peer whose session closed answers every call with ``-ENOTCONN``.
+When it wakes and finds ``device_changed`` set, the module's thread takes its own reference to ``device`` under the lock, makes its requests on that reference, and then releases it with :any:`stow_client_peer_unref`. The examples below call that reference ``peer``.
 
 Making Requests
 ===============
 
-Get, Set, Subscribe and Unsubscribe take one or more items, and each has a ``_one`` form for a single item. Blocking calls must not run in interrupts or on the client thread. Release each value from a Get with ``STOW_CLIENT_RELEASE``.
+Get, Set, Subscribe and Unsubscribe take one or more items, and each has a ``_one`` form for a single item. The blocking forms return when the peer answers:
 
 .. code-block:: c
 
-   stow_client_subscribe_one(device, DEVICE_ID_BATTERY_LEVEL);
-
    struct stow_client_value level;
-   if (stow_client_get_one(device, DEVICE_ID_BATTERY_LEVEL, &level) == SUCCESS)
+   if (stow_client_get_one(peer, DEVICE_ID_BATTERY_LEVEL, &level) == SUCCESS)
    {
        LOG_INF("Battery %d%%", level.value.data.int_value);
        STOW_CLIENT_RELEASE(&device_client, &level);
    }
 
-   stow_client_set_one(device, DEVICE_ID_LED_MODE, (data_value_t){ .type = STOW_ITEM_TYPE_ENUM, .data.int_value = device_LedMode_ON });
+   const data_value_t on = { .type = STOW_ITEM_TYPE_ENUM, .data.int_value = device_LedMode_ON };
+   stow_client_set_one(peer, DEVICE_ID_LED_MODE, on);
 
-Each call has an ``_async`` form whose callback runs on the client thread with a ``stow_client_result_event``. The event holds the error, the entry that failed and, for a Get, the values, and a callback keeps it with ``EVENT_REF``. The event is allocated when the request is queued, so a request with no event free fails at once with ``-ENOBUFS`` and a queued request always completes. A blocking Set that fails part way does not say which entry failed; the result's ``index`` does.
+Each call also has an ``_async`` form, which returns at once and calls its callback on the client thread with a result event:
 
-A request must fit both the peer's ``max_message`` (``stow_client_peer_info``) and the client's own transport buffers, or it fails with ``-EMSGSIZE``. Errors from the peer arrive as errnos, for example ``-EINVAL`` for a rejected value and ``-EACCES`` for missing roles; a response the client cannot make sense of fails with ``-ENOMSG``.
+.. code-block:: c
 
-Timeouts
---------
+   static void on_level(event_t* event, void* user_data)
+   {
+       const struct stow_client_result_payload* result = (const void*)event->data.buf;
+       if (result->err == SUCCESS)
+       {
+           LOG_INF("Battery %d%%", result->values[0].value.data.int_value);
+       }
+   }
 
-A request the peer drops ends in ``-ETIMEDOUT`` after the client's timeout. A request the transport or the client's queue refuses fails at once with ``-EBUSY``.
+   stow_client_get_one_async(peer, DEVICE_ID_BATTERY_LEVEL, on_level, NULL);
 
 Updates
 -------
 
-Each Update for a subscribed item reaches every ``update`` hook as a ``stow_client_update_event``, which owns the value and a reference to the peer. As with :any:`STOW_CALLBACK_DEFINE`, a hook keeps the event and posts it to its module's queue, and the module releases it when done:
+After :any:`stow_client_subscribe`, each Update for the item reaches every ``update`` hook as a ``stow_client_update_event``. Here the hook posts it to its module's queue:
 
 .. code-block:: c
 
@@ -121,18 +129,14 @@ Each Update for a subscribed item reaches every ``update`` hook as a ``stow_clie
        }
    }
 
-   STOW_CLIENT_CB_DEFINE(device_hooks) = {
+   STOW_CLIENT_CB_DEFINE(device_updates) = {
        .update = on_update,
    };
 
-   // In the module's thread
-   event_t* event = NULL;
-   k_msgq_get(&device_queue, &event, K_FOREVER);
-   const struct stow_client_update_payload* update = (const struct stow_client_update_payload*)event->data.buf;
-   if (update->value.id == DEVICE_ID_BATTERY_LEVEL)
-   {
-       LOG_INF("Battery %d%%", update->value.value.data.int_value);
-   }
-   EVENT_UNREF(event);
+Update and result events come from the memory pools, so size the pools for the events in flight. Updates are best effort, as the :ref:`protocol reference <stow-delivery>` describes, so a module may lose one to a full queue.
 
-Events come from the memory pools, so size them for the Updates and results in flight. An event holds a reference to its peer, so a closed peer's slot stays taken until its events are released. Updates are best effort, and one that finds no event free is dropped. Get an item after subscribing and after reconnecting, and poll items where a stale value matters. Subscriptions end with the session.
+API Reference
+=============
+
+.. doxygengroup:: stow_client
+   :content-only:
