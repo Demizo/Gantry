@@ -53,6 +53,14 @@ Every consumer follows the same rules:
 2. The side under test produces exactly the bytes of its steps, in order.
 3. After the last step, the side under test sends nothing more.
 
+## The Stow vectors
+
+`protocols/stow/` is the source of truth for the Stow wire format: `stow.cddl` defines the messages, `constants.yaml` names their integers, and `vectors.yaml` holds exchanges recorded against the fixture schema `stow.yaml`. The server (`just test-suite stow_protocol`), the message codec (`just test-suite stow_msg`) and the Python client (`just python_client test`) play the vectors, and each exchange is a test of its own, named after it, in every suite that plays it. `just check` checks every protocol folder.
+
+- A new wire behaviour is tested by adding an exchange, so the server, the codec and the Python client all check it.
+- When a step stops matching, the server's replay prints the bytes it sent in hex. `just protocol_spec diag protocols/stow HEX` writes them as a step to paste over the old one.
+- A change to `stow.yaml` can move the Describe chunk boundaries of the `connect` exchange. Re-record each failing step of `connect` the same way.
+
 ## Constants
 
 `constants.yaml` names the integers of the folder's CDDL; the values come only from the CDDL.
