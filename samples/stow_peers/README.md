@@ -1,6 +1,6 @@
 # Stow Peers
 
-A controller and a sensor over one UART link, using the interim raw COBS transport. Each is a Stow server for its own items and a Stow client of the other's.
+A controller and a sensor over one UART link, using the raw COBS transport. Each is a Stow server for its own items and a Stow client of the other's.
 
 - The `sensor` drains its `Battery` by 1% every second, starting over at 100% once empty, and has a `Mode` setting. When the controller connects, the sensor reads its `Name`.
 - The `controller` subscribes to the sensor's `Battery`, then reads it, so no change in between is missed. It puts the sensor in `ECO` mode when the battery drops below 20%.

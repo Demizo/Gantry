@@ -8,8 +8,7 @@
  * @file
  * @brief Raw COBS Stow transport
  *
- * @details Carries one Stow message per COBS frame over a byte stream, for one @ref stow_connection. Interim, until
- * Halyard.
+ * @details Carries one Stow message per COBS frame over a byte stream, for one @ref stow_connection.
  *
  * @author Demizo (demizodemazo@gmail.com)
  *

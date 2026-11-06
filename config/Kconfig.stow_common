@@ -16,7 +16,7 @@ config STOW_COBS_TRANSPORT
     select GANTRY_COBS_FRAMER
     select COBS
     help
-      An interim transport that carries Stow messages as COBS frames over a byte stream.
+      A transport that carries Stow messages as COBS frames over a byte stream.
 
 config STOW_MSG_LOG_LEVEL
     int "Stow message codec log level"
