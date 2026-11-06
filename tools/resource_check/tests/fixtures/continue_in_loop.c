@@ -19,7 +19,7 @@ int leak_continue_in_loop(int count)
 {
     for (int i = 0; i < count; i++)
     {
-        void* buf;
+        void* buf; // DECLARED WHILE HELD: buf
         MEM_ALLOC(4, &buf);
         if (skip_item(i))
         {

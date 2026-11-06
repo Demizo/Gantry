@@ -9,12 +9,12 @@ from resource_check.parser import make_parser
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 _EXPECTED_COMMENT = re.compile(
-    r"//\s*(LEAK|RELEASED TWICE|USED AFTER RELEASE|ACQUIRED WHILE HELD|ASSIGNED WHILE HELD|MARKER AFTER RELEASE"
+    r"//\s*(LEAK|RELEASED TWICE|USED AFTER RELEASE|ACQUIRED WHILE HELD|ASSIGNED WHILE HELD|DECLARED WHILE HELD|MARKER AFTER RELEASE"
     r"|RELEASED BEFORE FAILURE|POLICY ERROR):\s*(\w+)"
 )
 _FINDING = re.compile(
     r"(?:Variable '(\w+)'|The result of (\w+)) "
-    r".*?(was not released|released twice|used after release|acquired at line|assigned at line|must be assigned"
+    r".*?(was not released|released twice|used after release|acquired at line|assigned at line|declared again at line|must be assigned"
     r"|must be tested|released before a failure return|where it may already be released)"
 )
 _KINDS = {
@@ -23,6 +23,7 @@ _KINDS = {
     "used after release": "USED AFTER RELEASE",
     "acquired at line": "ACQUIRED WHILE HELD",
     "assigned at line": "ASSIGNED WHILE HELD",
+    "declared again at line": "DECLARED WHILE HELD",
     "must be assigned": "POLICY ERROR",
     "must be tested": "POLICY ERROR",
     "released before a failure return": "RELEASED BEFORE FAILURE",

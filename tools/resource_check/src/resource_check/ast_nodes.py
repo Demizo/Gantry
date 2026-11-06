@@ -40,6 +40,13 @@ def _is_declarator(node: Node) -> bool:
     )
 
 
+def is_static_declarator(node: Node) -> bool:
+    return _is_declarator(node) and any(
+        child.type == "storage_class_specifier" and text(child) == "static"
+        for child in node.parent.children
+    )
+
+
 def written_identifier(node: Node) -> Node | None:
     if is_assignment(node):
         left = strip_parentheses(node.child_by_field_name("left"))

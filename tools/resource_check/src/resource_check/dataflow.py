@@ -6,7 +6,12 @@ from typing import Literal, NamedTuple
 from tree_sitter import Node
 
 from .annotations import ANY_CLASS
-from .ast_nodes import find_calls, is_assignment, written_identifier
+from .ast_nodes import (
+    find_calls,
+    is_assignment,
+    is_static_declarator,
+    written_identifier,
+)
 from .cfg import CFG, BasicBlock
 from .scopes import Name, name_of
 
@@ -57,6 +62,15 @@ def gives_another_value(write: Node, key: Key, events_of: EventsOf) -> bool:
         is_assignment(write)
         and _writes(write, key.identifier)
         and not _receives_acquire(write, key, events_of)
+    )
+
+
+def declares(write: Node, key: Key) -> bool:
+    """Whether `write` starts the identifier afresh each time it runs, as a declaration that isn't `static` does."""
+    return (
+        not is_assignment(write)
+        and not is_static_declarator(write)
+        and _writes(write, key.identifier)
     )
 
 

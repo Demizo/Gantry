@@ -10,7 +10,6 @@ from .ast_nodes import (
     call_args,
     call_name,
     called_field,
-    is_assignment,
     line,
     result_identifier,
     strip_parentheses,
@@ -33,6 +32,7 @@ from .dataflow import (
     EventsOf,
     Key,
     affects,
+    declares,
     find_held_operations,
     find_released_calls,
     find_released_operations,
@@ -429,8 +429,8 @@ class ReleasedRuleKind:
 
 
 class AcquiredWhileHeldRuleKind:
-    """Reports an acquire into an identifier, or an assignment of another value to it, while it may still hold what an
-    earlier acquire, or the caller, gave it."""
+    """Reports an acquire into an identifier, an assignment of another value to it, or a loop reaching its declaration
+    again, while it may still hold what an earlier acquire, or the caller, gave it."""
 
     def __init__(self, annotations: Annotations):
         self.annotations = annotations
@@ -439,12 +439,7 @@ class AcquiredWhileHeldRuleKind:
     def check(self, cfg: CFG, file_path: str) -> Iterable[Finding]:
         obligations = _obligations_of(cfg, self.annotations, self.events_of)
         events_of = partial(_with_hand_offs, obligations.contract, self.events_of, None)
-        assignments = [
-            write
-            for block in cfg.blocks
-            for write in block.writes
-            if is_assignment(write)
-        ]
+        writes = [write for block in cfg.blocks for write in block.writes]
         for key in obligations.keys():
             calls = obligations.acquires.get(key, [])
             failure_edges = find_failure_edges(cfg, key, self.events_of)
@@ -470,15 +465,19 @@ class AcquiredWhileHeldRuleKind:
             ]
             overwrites = [
                 write
-                for write in assignments
+                for write in writes
                 if gives_another_value(write, key, self.events_of)
             ]
-            for node in [*calls, *overwrites]:
+            declarations = [write for write in writes if declares(write, key)]
+            for verb, node in [
+                *(("acquired", call) for call in calls),
+                *(("assigned", write) for write in overwrites),
+                *(("declared again", write) for write in declarations),
+            ]:
                 holders = [origin for origin, held in held_by if node.id in held]
                 if not holders:
                     continue
                 node_line = line(node)
-                verb = "assigned" if node in overwrites else "acquired"
                 origin_line = line(
                     holders[-1] if holders[-1] is not None else cfg.function
                 )

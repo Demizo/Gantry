@@ -13,6 +13,7 @@ INCLUDE = REPO / "include"
 LIB = REPO / "lib"
 SAMPLE_SRC = REPO / "samples" / "example_app" / "src"
 SAMPLE_INC = REPO / "samples" / "example_app" / "inc"
+CONTROLLER_SRC = REPO / "samples" / "stow_peers" / "controller" / "src"
 STOW_SCHEMA = REPO / "tests" / "stow" / "stow.yaml"
 
 
@@ -279,6 +280,20 @@ def test_a_loop_path_that_skips_handing_back_an_input_is_reported(
     )
 
     assert any("'input'" in f.text for f in findings)
+
+
+def test_a_loop_that_declares_a_held_peer_again_is_reported(
+    tmp_path, library_annotations
+):
+    findings = _check_mutated(
+        tmp_path,
+        library_annotations,
+        CONTROLLER_SRC / "main.c",
+        "stow_client_peer_unref(sensor);",
+        "",
+    )
+
+    assert any("'sensor' declared again" in f.text for f in findings)
 
 
 def test_handing_back_an_input_twice_is_reported(tmp_path, library_annotations):
