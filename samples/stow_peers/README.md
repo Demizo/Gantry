@@ -7,7 +7,7 @@ A controller and a sensor over one UART link, using the interim raw COBS transpo
 
 Each app's `main.c` is its whole story: the client for the peer, statically registered hooks that record the peer and wake the app's own thread, and sync calls by generated item ID. The client bindings are generated from the other app's `stow.yaml`.
 
-`common` holds what both share: the link, a test console, `prj.conf` and board files. `tests` runs both as a simulated network with the [link broker](../../docs/source/link_broker/index.rst), following `topology.yaml`.
+`common` holds what both share: the link, a test console, `prj.conf` and board files. `tests` runs both as a simulated network with the [link broker](../../tools/link_broker/README.md), following `topology.yaml`.
 
 ## Simulated network
 
