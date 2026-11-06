@@ -19,7 +19,6 @@
 #include <gantry/flags.h>
 #include <gantry/module.h>
 #include <gantry/stow/stow.h>
-#include <gantry/stow/stow_cobs_transport.h>
 #include <gantry/stow/stow_event.h>
 #include <generated_stow_enums.h>
 #include <generated_stow_items.h>
@@ -30,7 +29,6 @@
 #include <zephyr/logging/log.h>
 
 #include "ble_interface.h"
-#include "session_manager.h"
 #include "zephyr/bluetooth/addr.h"
 #include "zephyr/bluetooth/hci_types.h"
 
@@ -97,7 +95,6 @@ static struct bt_conn* current_conn;
 
 static void on_connected(struct bt_conn* conn, uint8_t err)
 {
-    int ret;
     char address[BT_ADDR_LE_STR_LEN];
 
     if (err != 0)
@@ -112,13 +109,6 @@ static void on_connected(struct bt_conn* conn, uint8_t err)
         .data = { .int_value = BleConnectionState_CONNECTED },
     };
     (void)STOW_SET(STOW_ID_BLE_CONNECTION_STATE, value);
-
-    // Open the Stow session
-    ret = stow_cobs_transport_open(&ble_link);
-    if (ret != SUCCESS)
-    {
-        LOG_ERR("Failed to open BLE session: %d", ret);
-    }
 
     current_conn = bt_conn_ref(conn);
 
@@ -138,9 +128,6 @@ static void on_disconnected(struct bt_conn* conn, uint8_t reason)
         .data = { .int_value = BleConnectionState_DISCONNECTED },
     };
     (void)STOW_SET(STOW_ID_BLE_CONNECTION_STATE, value);
-
-    // Close the Stow session
-    stow_cobs_transport_close(&ble_link);
 
     if (current_conn != NULL)
     {

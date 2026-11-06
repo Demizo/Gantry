@@ -9,8 +9,8 @@
  * @brief Stow protocol
  *
  * @details Owns a dedicated thread that bridges external sessions
- * to the internal Stow API. Each session is bound to the @ref stow_transport that opened it.
- * Responses are allocated from that transport's pool with its headroom and tailroom so the
+ * to the internal Stow API. Each open @ref stow_connection has a session.
+ * Responses are allocated from the connection's transport pool with its headroom and tailroom so the
  * transport can wrap the Stow protocol without copying.
  *
  * @author Demizo (demizodemazo@gmail.com)
@@ -19,7 +19,7 @@
 
 #pragma once
 
-#include <gantry/stow/stow_transport.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/types/stow_types.h>
 #include <stdint.h>
 
@@ -29,36 +29,24 @@
  */
 
 //**********************************************************
-//* Typedefs, Enums, and Structs
-//**********************************************************
-
-/**
- * @brief The protocol server's side of the transport contract
- *
- * @details Opening a session fails with -EINVAL for a transport stow_transport_usable() rejects, -EALREADY for an ID
- * in use and -ENOMEM when every slot is taken.
- */
-extern const struct stow_endpoint stow_protocol_endpoint;
-
-//**********************************************************
 //* Functions
 //**********************************************************
 
 /**
- * @brief Update a session's roles
+ * @brief Update the roles of a connection's server session
  *
  * @details Updates the session's roles. Active subscriptions that no longer satisfy
  * the new roles are automatically revoked.
  *
  * @note A session with no roles has no access to any item.
  *
- * @param session_id The session to update
+ * @param connection The connection whose session to update
  * @param roles The new role bitmask
  *
- * @return SUCCESS when the change is queued, or no such session is open
+ * @return SUCCESS when the change is queued, or the connection has no server session
  * @return -ENOBUFS when the protocol queue is full
  */
-int stow_protocol_session_set_roles(uint32_t session_id, stow_role_t roles);
+int stow_protocol_set_roles(struct stow_connection* connection, stow_role_t roles);
 
 /**
  * @}

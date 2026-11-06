@@ -8,9 +8,9 @@
 
 #include "test_common.h"
 
-#define SESSION_A 21
-#define SESSION_B 22
-#define SESSION_SMALL 23
+static struct stow_connection connection_a;
+static struct stow_connection connection_b;
+static struct stow_connection small_connection;
 
 #define SMALL_BUF_SIZE 48
 #define NARROW_BUF_SIZE 160
@@ -55,9 +55,9 @@ static void before_each(void* fixture)
 static void after_each(void* fixture)
 {
     (void)fixture;
-    test_endpoint_close(SESSION_A);
-    test_endpoint_close(SESSION_B);
-    test_endpoint_close(SESSION_SMALL);
+    stow_connection_close(&connection_a);
+    stow_connection_close(&connection_b);
+    stow_connection_close(&small_connection);
     test_sync();
     test_drain_captures();
 }
@@ -95,7 +95,7 @@ static int build_describe(
 /**
  * @brief Submit a Describe request, optionally filtered by item names, and decode the response.
  *
- * @param[in]  session_id         Session to send the request on
+ * @param[in]  connection         Connection to send the request on
  * @param[in]  start_id           Item ID to start describing from
  * @param[in]  names              Item names to describe, or NULL for every item
  * @param[in]  name_count         Number of entries in @p names
@@ -107,16 +107,16 @@ static int build_describe(
  * @return Chunk length on success, -1 on failure or unexpected response code
  */
 static int request_filtered_chunk(
-    uint32_t session_id, uint32_t start_id, const char* const* names, size_t name_count, uint8_t* out_chunk,
-    size_t out_chunk_size, uint32_t* out_next_id, bool* out_more_remaining)
+    struct stow_connection* connection, uint32_t start_id, const char* const* names, size_t name_count,
+    uint8_t* out_chunk, size_t out_chunk_size, uint32_t* out_next_id, bool* out_more_remaining)
 {
     uint8_t req[128];
     int len = build_describe(req, sizeof(req), start_id, names, name_count);
-    zassert_equal(test_submit_rx(session_id, req, len), 0);
+    zassert_equal(test_submit_rx(connection, req, len), 0);
 
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);
-    zassert_equal(cap.session_id, session_id);
+    zassert_equal_ptr(cap.connection, connection);
 
     uint32_t resp_cmd;
     zcbor_state_t dec[4];
@@ -151,11 +151,11 @@ static int request_filtered_chunk(
  * @brief Submit an unfiltered Describe request and decode the response.
  */
 static int request_describe_chunk(
-    uint32_t session_id, uint32_t start_id, uint8_t* out_chunk, size_t out_chunk_size, uint32_t* out_next_id,
-    bool* out_more_remaining)
+    struct stow_connection* connection, uint32_t start_id, uint8_t* out_chunk, size_t out_chunk_size,
+    uint32_t* out_next_id, bool* out_more_remaining)
 {
     return request_filtered_chunk(
-        session_id, start_id, NULL, 0, out_chunk, out_chunk_size, out_next_id, out_more_remaining);
+        connection, start_id, NULL, 0, out_chunk, out_chunk_size, out_next_id, out_more_remaining);
 }
 
 /**
@@ -195,8 +195,8 @@ static size_t parse_chunk(const uint8_t* chunk, size_t len, uint32_t* ids)
 
 ZTEST(stow_protocol_describe, test_describe_two_sessions_independent)
 {
-    test_open_session(SESSION_A, STOW_ROLE_GUEST);
-    test_open_session(SESSION_B, STOW_ROLE_GUEST);
+    test_open(&connection_a, STOW_ROLE_GUEST);
+    test_open(&connection_b, STOW_ROLE_GUEST);
 
     uint8_t chunk_a[TEST_BUF_DATA_SIZE];
     uint8_t chunk_b[TEST_BUF_DATA_SIZE];
@@ -204,8 +204,8 @@ ZTEST(stow_protocol_describe, test_describe_two_sessions_independent)
     bool more_a = false, more_b = false;
 
     // Both sessions request the first chunk from start_id=0.
-    int len_a = request_describe_chunk(SESSION_A, 0, chunk_a, sizeof(chunk_a), &next_a, &more_a);
-    int len_b = request_describe_chunk(SESSION_B, 0, chunk_b, sizeof(chunk_b), &next_b, &more_b);
+    int len_a = request_describe_chunk(&connection_a, 0, chunk_a, sizeof(chunk_a), &next_a, &more_a);
+    int len_b = request_describe_chunk(&connection_b, 0, chunk_b, sizeof(chunk_b), &next_b, &more_b);
 
     zassert_true(len_a > 0);
     zassert_true(len_b > 0);
@@ -220,7 +220,7 @@ ZTEST(stow_protocol_describe, test_describe_two_sessions_independent)
 ZTEST(stow_protocol_describe, test_filter_chunks_over_matching_items)
 {
     narrow_transport.send = test_transport.send;
-    zassert_equal(test_endpoint_open(SESSION_A, STOW_ROLE_GUEST, &narrow_transport), 0);
+    zassert_equal(stow_connection_open(&connection_a, &narrow_transport, STOW_ROLE_GUEST), 0);
 
     const char* const names[] = { "StowHash", "TestSessionInt", "TestLongString" };
     uint8_t chunk[TEST_BUF_DATA_SIZE];
@@ -233,7 +233,7 @@ ZTEST(stow_protocol_describe, test_filter_chunks_over_matching_items)
     while (more_remaining)
     {
         int len = request_filtered_chunk(
-            SESSION_A, next_id, names, ARRAY_SIZE(names), chunk, sizeof(chunk), &next_id, &more_remaining);
+            &connection_a, next_id, names, ARRAY_SIZE(names), chunk, sizeof(chunk), &next_id, &more_remaining);
         zassert_true(len > 0);
         total += parse_chunk(chunk, len, &ids[total]);
         zassert_true(
@@ -253,7 +253,7 @@ ZTEST(stow_protocol_describe, test_session_on_too_small_a_transport_asserts)
 {
     atomic_clear(&g_asserts);
     atomic_set(&g_expect_assert, 1);
-    int ret = test_endpoint_open(SESSION_SMALL, STOW_ROLE_GUEST, &small_transport);
+    int ret = stow_connection_open(&small_connection, &small_transport, STOW_ROLE_GUEST);
     test_sync();
     atomic_clear(&g_expect_assert);
 
@@ -265,7 +265,7 @@ ZTEST(stow_protocol_describe, test_session_on_a_large_enough_transport_does_not_
 {
     atomic_clear(&g_asserts);
     atomic_set(&g_expect_assert, 1);
-    int ret = test_endpoint_open(SESSION_A, STOW_ROLE_GUEST, &test_transport);
+    int ret = stow_connection_open(&connection_a, &test_transport, STOW_ROLE_GUEST);
     test_sync();
     atomic_clear(&g_expect_assert);
 
@@ -276,13 +276,13 @@ ZTEST(stow_protocol_describe, test_session_on_a_large_enough_transport_does_not_
 ZTEST(stow_protocol_describe, test_item_too_large_for_an_empty_response_is_too_large)
 {
     atomic_set(&g_expect_assert, 1);
-    zassert_equal(test_endpoint_open(SESSION_SMALL, STOW_ROLE_GUEST, &small_transport), 0);
+    zassert_equal(stow_connection_open(&small_connection, &small_transport, STOW_ROLE_GUEST), 0);
     test_sync();
     atomic_clear(&g_expect_assert);
 
     uint8_t req[16];
     int len = build_describe(req, sizeof(req), 0, NULL, 0);
-    zassert_equal(test_submit_rx(SESSION_SMALL, req, len), 0);
+    zassert_equal(test_submit_rx(&small_connection, req, len), 0);
 
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);

@@ -25,6 +25,7 @@ target_sources(app PRIVATE
     ${GANTRY_LIB}/cobs_framer.c
     ${GANTRY_LIB}/stow/stow.c
     ${GANTRY_LIB}/stow/stow_event.c
+    ${GANTRY_LIB}/stow/stow_connection.c
     ${GANTRY_LIB}/stow/stow_msg.c
     ${GANTRY_LIB}/stow/stow_protocol.c
     ${GANTRY_LIB}/stow/stow_runtime.c

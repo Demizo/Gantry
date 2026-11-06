@@ -27,6 +27,7 @@ The rest of this document is guidance for contributing to and using the repo. Th
 - **event** a universal reference-counted message that modules pass through queues
 - **Stow** the central store of device information, state, and configuration
 - **item** an entry in the Stow, with a type, storage, permissions, and constraints
+- **connection** one carrier session carrying Stow in both directions (`struct stow_connection`); a transport embeds one per carrier session
 
 ## Ways to hurt yourself
 

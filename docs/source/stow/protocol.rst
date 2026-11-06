@@ -23,13 +23,13 @@ Notably, the Stow Protocol implementation supports:
 Transports
 ----------
 
-Stow Protocol messages are encoded with `CBOR <https://cbor.io/>`_. Stow does not handle framing or delivery; a transport does, through the contract in ``gantry/stow/stow_transport.h``. The transport opens a session on ``stow_protocol_endpoint`` when a peer connects, with the roles that peer holds, passes each complete message to ``receive`` and closes the session when the peer leaves. Stow sends messages back through the transport's ``send``.
+Stow Protocol messages are encoded with `CBOR <https://cbor.io/>`_. Stow does not handle framing or delivery; a transport does, through the contract in ``gantry/stow/stow_transport.h``. The transport embeds a ``struct stow_connection`` for each carrier session. It opens the connection with ``stow_connection_open`` when a peer connects, with the roles that peer holds, passes each complete message to ``stow_connection_receive`` and closes the connection with ``stow_connection_close`` when the peer leaves. Stow sends messages back through the transport's ``send``.
 
 Each transport message carries exactly one Stow message. A transport must deliver any message up to the size of its pool's buffers, which ``hello-max-message`` relies on.
 
-``CONFIG_STOW_COBS_TRANSPORT`` provides ``stow_cobs_transport``, which carries Stow messages as COBS frames over a byte stream such as UART. A link carries a server session for the peer, set with ``.server`` and opened by ``stow_cobs_transport_open``, and a client session the app opens with ``stow_cobs_transport_open_client``. It is the framing used by the Python client's serial transport and a good starting point for writing a new transport.
+``CONFIG_STOW_COBS_TRANSPORT`` provides ``stow_cobs_transport``, which carries Stow messages as COBS frames over a byte stream such as UART. ``stow_cobs_transport_open`` opens its connection, and the app opens a client session on that connection with ``stow_client_open``. It is the framing used by the Python client's serial transport and a good starting point for writing a new transport.
 
-An application that authenticates a peer in-band can change a session's roles with ``stow_protocol_session_set_roles``. Subscriptions the new roles can no longer read are revoked.
+An application that authenticates a peer in-band can change a connection's roles with ``stow_protocol_set_roles``. Subscriptions the new roles can no longer read are revoked.
 
 Stow assumes its clients are trusted, so authenticate a peer before it reaches the Stow. A receiver skips the content it does not decode, such as an unknown item's value, with recursion that grows with the nesting. A malicious message of deeply nested containers can overflow the stack and crash the device.
 

@@ -15,6 +15,7 @@
 #pragma once
 
 #include <gantry/stow/stow_client.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
 #include <gantry/stow/stow_runtime.h>
 #include <gantry/stow/stow_transport.h>
@@ -161,7 +162,7 @@ struct stow_client_peer
  */
 static inline const struct stow_client_endpoint* peer_endpoint(const struct stow_client_peer* peer)
 {
-    return CONTAINER_OF(peer->session.endpoint, struct stow_client_endpoint, endpoint);
+    return peer->session.context;
 }
 
 /**

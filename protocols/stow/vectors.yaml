@@ -400,25 +400,22 @@ malformed:
       - server: '[11 /error/, 20, 1 /malformed-msg/]'
 
   - name: response_sent_to_server
-    meaning: A response sent to a server is UNKNOWN_MSG with its tag, whatever follows the tag
+    meaning: A response sent to a server gets no answer, whatever follows the tag
     roles: [Guest]
     steps:
       - client: '[1 /hello-response/, 6]'
-      - server: '[11 /error/, 6, 2 /unknown-msg/]'
 
   - name: update_sent_to_server
-    meaning: An Update sent to a server with a tag is UNKNOWN_MSG with that tag
+    meaning: An Update sent to a server gets no answer, even with a tag
     roles: [Guest]
     steps:
       - client: '[9 /update/, 7, 1 /TestInt/, 5]'
-      - server: '[11 /error/, 7, 2 /unknown-msg/]'
 
   - name: error_sent_to_server
-    meaning: A message with a null tag sent to a server is MALFORMED with a null tag, even when it isn't a request
+    meaning: An Error sent to a server gets no answer, so two nodes never answer each other's Errors
     roles: [Guest]
     steps:
       - client: '[11 /error/, null, 1 /malformed-msg/]'
-      - server: '[11 /error/, null, 1 /malformed-msg/]'
 
   - name: set_malformed_after_invalid_value
     meaning: A Set that is malformed after a value that breaks its constraints is MALFORMED

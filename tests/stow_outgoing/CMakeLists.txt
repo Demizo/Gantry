@@ -13,6 +13,7 @@ gantry_stow_generate(YAML ${GANTRY_ROOT}/protocols/stow/stow.yaml APP_DIR ${GANT
 target_sources(app PRIVATE
     src/test_stow_outgoing.c
     ${GANTRY_LIB}/memory.c
+    ${GANTRY_LIB}/stow/stow_connection.c
     ${GANTRY_LIB}/stow/stow_msg.c
     ${GANTRY_LIB}/stow/stow_transport.c
     ${GANTRY_LIB}/stow/types/stow_type_enum.c

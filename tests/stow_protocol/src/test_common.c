@@ -18,15 +18,14 @@ LOG_MODULE_REGISTER(test_common, 3);
 
 #define TEST_BUF_USER_DATA 0
 
-#define TEST_SYNC_SESSION 0xDEADBEEFu
-
 NET_BUF_POOL_DEFINE(test_tx_pool, TEST_TX_BUF_COUNT, TEST_BUF_DATA_SIZE, TEST_BUF_USER_DATA, NULL);
 NET_BUF_POOL_DEFINE(test_rx_pool, 16, TEST_BUF_DATA_SIZE, TEST_BUF_USER_DATA, NULL);
 
 K_MSGQ_DEFINE(test_capture_msgq, sizeof(struct test_capture), TEST_MAX_PENDING_TX, sizeof(void*));
 K_MSGQ_DEFINE(test_sync_msgq, sizeof(struct net_buf*), 1, sizeof(void*));
 
-static bool g_sync_session_open;
+static struct stow_connection g_sync_connection;
+static bool g_sync_connection_open;
 
 static atomic_t g_refuse_sends;
 static atomic_t g_block_sends;
@@ -38,11 +37,11 @@ K_SEM_DEFINE(test_send_blocked, 0, 1);
 //* Fake Transport
 //**********************************************************
 
-static int test_send(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf)
+static int test_send(struct stow_transport* transport, struct stow_connection* connection, struct net_buf* buf)
 {
     ARG_UNUSED(transport);
 
-    if (session_id == TEST_SYNC_SESSION)
+    if (connection == &g_sync_connection)
     {
         return k_msgq_put(&test_sync_msgq, &buf, K_NO_WAIT) == 0 ? 0 : -EIO;
     }
@@ -58,10 +57,10 @@ static int test_send(struct stow_transport* transport, uint32_t session_id, stru
         return -ENOBUFS;
     }
 
-    struct test_capture cap = { .session_id = session_id, .buf = buf };
+    struct test_capture cap = { .connection = connection, .buf = buf };
     if (k_msgq_put(&test_capture_msgq, &cap, K_NO_WAIT) != 0)
     {
-        LOG_WRN("Test capture queue full, refusing TX for session %u", session_id);
+        LOG_WRN("Test capture queue full, refusing TX");
         return -ENOBUFS;
     }
     return 0;
@@ -95,16 +94,16 @@ void test_await_blocked_send(void)
 //* Lifecycle
 //**********************************************************
 
-static void ensure_sync_session_open(void)
+static void ensure_sync_connection_open(void)
 {
-    if (g_sync_session_open)
+    if (g_sync_connection_open)
     {
         return;
     }
     stow_init();
-    int ret = test_endpoint_open(TEST_SYNC_SESSION, STOW_ROLE_GUEST, &test_transport);
+    int ret = stow_connection_open(&g_sync_connection, &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, 0, "sync session open failed: %d", ret);
-    g_sync_session_open = true;
+    g_sync_connection_open = true;
 }
 
 void test_drain_captures(void)
@@ -129,7 +128,7 @@ void test_sync(void)
     int priority = k_thread_priority_get(self);
     k_thread_priority_set(self, CONFIG_STOW_PROTOCOL_THREAD_PRIORITY + 1);
 
-    int ret = test_submit_rx(TEST_SYNC_SESSION, buf, (size_t)len);
+    int ret = test_submit_rx(&g_sync_connection, buf, (size_t)len);
     struct net_buf* response = NULL;
     int got = k_msgq_get(&test_sync_msgq, &response, K_SECONDS(1));
     k_thread_priority_set(self, priority);
@@ -141,25 +140,15 @@ void test_sync(void)
 
 void test_reset(void)
 {
-    ensure_sync_session_open();
+    ensure_sync_connection_open();
     test_refuse_sends(false);
     test_drain_captures();
 }
 
-int test_endpoint_open(uint32_t session_id, stow_role_t roles, struct stow_transport* transport)
+void test_open(struct stow_connection* connection, stow_role_t roles)
 {
-    return stow_protocol_endpoint.session_opened(&stow_protocol_endpoint, session_id, roles, transport);
-}
-
-void test_endpoint_close(uint32_t session_id)
-{
-    stow_protocol_endpoint.session_closed(&stow_protocol_endpoint, session_id);
-}
-
-void test_open_session(uint32_t session_id, stow_role_t roles)
-{
-    int ret = test_endpoint_open(session_id, roles, &test_transport);
-    zassert_equal(ret, 0, "session_open(%u) failed: %d", session_id, ret);
+    int ret = stow_connection_open(connection, &test_transport, roles);
+    zassert_equal(ret, 0, "open failed: %d", ret);
 }
 
 //**********************************************************
@@ -168,7 +157,7 @@ void test_open_session(uint32_t session_id, stow_role_t roles)
 
 struct net_buf* test_alloc_rx(void) { return net_buf_alloc(&test_rx_pool, K_NO_WAIT); }
 
-int test_submit_rx(uint32_t session_id, const uint8_t* data, size_t len)
+int test_submit_rx(struct stow_connection* connection, const uint8_t* data, size_t len)
 {
     struct net_buf* buf = test_alloc_rx();
     if (buf == NULL)
@@ -178,7 +167,7 @@ int test_submit_rx(uint32_t session_id, const uint8_t* data, size_t len)
     void* dest = net_buf_add(buf, len);
     memcpy(dest, data, len);
 
-    stow_protocol_endpoint.receive(&stow_protocol_endpoint, session_id, buf);
+    stow_connection_receive(connection, buf);
     net_buf_unref(buf);
     return SUCCESS;
 }

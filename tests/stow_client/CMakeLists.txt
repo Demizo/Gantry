@@ -16,14 +16,14 @@ target_sources(app PRIVATE
     src/test_stow_client_loopback.c
     src/test_stow_client_compat.c
     src/test_stow_client_faults.c
-    src/test_stow_client_mux.c
+    src/test_stow_client_connection.c
     ${GANTRY_ROOT}/tests/common/stow_storage_stub.c
     ${GANTRY_LIB}/memory.c
     ${GANTRY_LIB}/event.c
     ${GANTRY_LIB}/stow/stow.c
     ${GANTRY_LIB}/stow/stow_event.c
+    ${GANTRY_LIB}/stow/stow_connection.c
     ${GANTRY_LIB}/stow/stow_msg.c
-    ${GANTRY_LIB}/stow/stow_mux.c
     ${GANTRY_LIB}/stow/stow_cobs_transport.c
     ${GANTRY_LIB}/cobs_framer.c
     ${GANTRY_LIB}/stow/stow_protocol.c

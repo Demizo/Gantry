@@ -19,6 +19,7 @@
 #include <gantry/memory.h>
 #include <gantry/ownership.h>
 #include <gantry/stow/stow_client.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
 #include <gantry/stow/stow_runtime.h>
 #include <gantry/stow/stow_transport.h>
@@ -31,6 +32,7 @@
 #include <zephyr/net_buf.h>
 
 #include "stow_client_internal.h"
+#include "stow_connection_internal.h"
 
 /**
  * @brief Logger for module
@@ -69,7 +71,7 @@ static void update_event_on_free(event_t* event);
 static void result_event_on_free(event_t* event);
 
 static int encode_request(
-    struct stow_client_peer* peer, struct stow_transport* transport, uint8_t tag, const struct request* req,
+    struct stow_client_peer* peer, struct stow_connection* connection, uint8_t tag, const struct request* req,
     struct net_buf** buf_out);
 static int check_request(const struct stow_client_schema* schema, const struct request* req);
 static int check_available(struct stow_client_peer* peer, const struct request* req);
@@ -133,7 +135,7 @@ static const struct stow_runtime_role client_role = {
  * @brief The client's session runtime instance and thread
  */
 STOW_RUNTIME_DEFINE(
-    stow_client, client_role, peers, session, QUEUE_SIZE, CONFIG_STOW_CLIENT_THREAD_STACK_SIZE,
+    stow_client_runtime, client_role, peers, session, QUEUE_SIZE, CONFIG_STOW_CLIENT_THREAD_STACK_SIZE,
     CONFIG_STOW_CLIENT_THREAD_PRIORITY);
 
 /**
@@ -152,11 +154,11 @@ SYS_INIT(start_client, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
  * @acquires net_buf buf_out on-success
  */
 static int encode_request(
-    struct stow_client_peer* peer, struct stow_transport* transport, uint8_t tag, const struct request* req,
+    struct stow_client_peer* peer, struct stow_connection* connection, uint8_t tag, const struct request* req,
     struct net_buf** buf_out)
 {
     struct stow_outgoing out;
-    int ret = stow_outgoing_begin(&out, transport, peer->session.id, peer->info.max_message);
+    int ret = stow_outgoing_begin(&out, connection, peer->info.max_message);
     if (ret != SUCCESS)
     {
         return ret;
@@ -306,7 +308,7 @@ static int request(
         .sync = sync,
     };
     struct slot* slot = NULL;
-    struct stow_transport* transport = NULL;
+    struct stow_connection* connection = NULL;
     uint32_t seq = 0;
     bool waited = false;
     while (true)
@@ -321,7 +323,7 @@ static int request(
             return ret;
         }
         slot = z_stow_client_slot_take(peer, &pending, &retry_at);
-        transport = peer->session.transport;
+        connection = peer->session.connection;
         seq = (slot != NULL) ? slot->seq : 0U;
         bool more_free = z_stow_client_slot_any_free(peer);
         k_spin_unlock(&peer->lock, key);
@@ -347,13 +349,13 @@ static int request(
     PASS_OWNERSHIP(result);
 
     struct net_buf* buf = NULL;
-    ret = encode_request(peer, transport, slot->tag, req, &buf);
+    ret = encode_request(peer, connection, slot->tag, req, &buf);
     if (ret != SUCCESS)
     {
         return z_stow_client_slot_cancel(peer, slot, seq) ? ret : SUCCESS;
     }
 
-    ret = stow_runtime_post(&stow_client, peer->session.endpoint, peer->session.id, seq, buf);
+    ret = stow_runtime_post(&stow_client_runtime, connection, seq, buf);
     if (ret != SUCCESS)
     {
         return z_stow_client_slot_cancel(peer, slot, seq) ? ((ret == -ENOBUFS) ? -EBUSY : ret) : SUCCESS;
@@ -371,7 +373,7 @@ static int request(
  */
 static int request_sync(struct stow_client_peer* peer, const struct request* req, struct stow_client_value* values_out)
 {
-    if (k_is_in_isr() || stow_runtime_in_thread(&stow_client))
+    if (k_is_in_isr() || stow_runtime_in_thread(&stow_client_runtime))
     {
         ASSERT(false, "Blocking Stow client calls are not allowed here");
         return -EWOULDBLOCK;
@@ -510,14 +512,14 @@ static void handle_update(struct stow_client_peer* peer, struct stow_msg_reader*
     int ret = stow_msg_next_entry(reader, &entry);
     if (ret != SUCCESS)
     {
-        LOG_WRN("Dropped an Update from session %u (%d)", peer->session.id, ret);
+        LOG_WRN("Dropped an Update (%d)", ret);
         return;
     }
 
     event_t* event = EVENT_ALLOC(&stow_client_update_event, sizeof(struct stow_client_update_payload));
     if (event == NULL)
     {
-        LOG_WRN("Dropped an Update from session %u, no event was free", peer->session.id);
+        LOG_WRN("Dropped an Update, no event was free");
         stow_msg_entry_release(&entry);
         return;
     }
@@ -625,7 +627,7 @@ static void handle_rx(struct stow_session* session, const struct net_buf* buf)
     struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
     if (peer->state != PEER_VERIFYING && peer->state != PEER_READY)
     {
-        LOG_WRN("Dropping a message for session %u, whose peer failed verification", session->id);
+        LOG_WRN("Dropping a message from a peer that failed verification");
         return;
     }
 
@@ -639,7 +641,7 @@ static void handle_rx(struct stow_session* session, const struct net_buf* buf)
     }
     if (msg.tag == STOW_TAG_NONE)
     {
-        LOG_WRN("Dropped a message without a tag from session %u (%d)", session->id, ret);
+        LOG_WRN("Dropped a message without a tag (%d)", ret);
         return;
     }
 
@@ -647,8 +649,7 @@ static void handle_rx(struct stow_session* session, const struct net_buf* buf)
     if (slot == NULL)
     {
         bool late = z_stow_client_tag_answered(peer, msg.tag);
-        LOG_WRN(
-            "Dropped %s response with tag %u from session %u", late ? "a late" : "an unexpected", msg.tag, session->id);
+        LOG_WRN("Dropped %s response with tag %u", late ? "a late" : "an unexpected", msg.tag);
         return;
     }
 
@@ -722,12 +723,19 @@ static int start_client(void)
     {
         k_sem_init(&peers[i].slot_free, 0, 1);
     }
-    return stow_runtime_start(&stow_client);
+    return stow_runtime_start(&stow_client_runtime);
 }
 
 //**********************************************************
 //* Public Function Definitions
 //**********************************************************
+
+int stow_client_open(const struct stow_client_endpoint* client, struct stow_connection* connection)
+{
+    return z_stow_connection_open_client(connection, client);
+}
+
+void stow_client_close(struct stow_connection* connection) { stow_runtime_close(&stow_client_runtime, connection); }
 
 void stow_client_peer_ref(struct stow_client_peer* peer)
 {
@@ -752,7 +760,7 @@ const struct stow_client_endpoint* stow_client_peer_endpoint(struct stow_client_
     return peer_endpoint(peer);
 }
 
-uint32_t stow_client_peer_session_id(struct stow_client_peer* peer) { return peer->session.id; }
+struct stow_connection* stow_client_peer_connection(struct stow_client_peer* peer) { return peer->session.connection; }
 
 int stow_client_peer_info(struct stow_client_peer* peer, struct stow_client_peer_info* info_out)
 {

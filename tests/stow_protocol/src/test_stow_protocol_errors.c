@@ -6,19 +6,19 @@
 
 #include "test_common.h"
 
-#define SESSION_ID 81
+static struct stow_connection connection;
 
 static void before_each(void* fixture)
 {
     (void)fixture;
     test_reset();
-    test_open_session(SESSION_ID, STOW_ROLE_GUEST);
+    test_open(&connection, STOW_ROLE_GUEST);
 }
 
 static void after_each(void* fixture)
 {
     (void)fixture;
-    test_endpoint_close(SESSION_ID);
+    stow_connection_close(&connection);
     test_sync();
     test_drain_captures();
     stow_init();
@@ -28,10 +28,10 @@ ZTEST_SUITE(stow_protocol_errors, NULL, NULL, before_each, after_each, NULL);
 
 static struct test_error exchange_error(const uint8_t* request, size_t len)
 {
-    zassert_equal(test_submit_rx(SESSION_ID, request, len), 0);
+    zassert_equal(test_submit_rx(&connection, request, len), 0);
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf, "no response");
-    zassert_equal(cap.session_id, SESSION_ID);
+    zassert_equal_ptr(cap.connection, &connection);
     struct test_error error;
     zassert_true(test_decode_error(cap.buf, &error), "response is not an Error");
     net_buf_unref(cap.buf);
@@ -76,7 +76,7 @@ ZTEST(stow_protocol_errors, test_set_allocation_failure_returns_out_of_memory)
     zassert_true(block_count >= 1);
     mem_unref(blocks[--block_count]);
 
-    zassert_equal(test_submit_rx(SESSION_ID, req, len), 0);
+    zassert_equal(test_submit_rx(&connection, req, len), 0);
     struct test_capture cap = test_await_tx(K_SECONDS(1));
 
     for (size_t i = 0; i < block_count; i++)

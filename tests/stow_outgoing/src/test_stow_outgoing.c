@@ -5,6 +5,7 @@
  */
 
 #include <gantry/error.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
 #include <gantry/stow/stow_transport.h>
 #include <gantry/stow/types/stow_type_int.h>
@@ -19,7 +20,6 @@
 #define TEST_HEADROOM 8
 #define TEST_TAILROOM 4
 #define TEST_BUDGET (TEST_BUF_SIZE - TEST_HEADROOM - TEST_TAILROOM)
-#define TEST_SESSION 1
 #define TEST_TAG 5
 
 /** A stow hash this long encodes with a two-byte header, as does every length up to 255 */
@@ -30,10 +30,10 @@ K_MSGQ_DEFINE(sent, sizeof(struct net_buf*), TEST_BUF_COUNT, sizeof(void*));
 
 static atomic_t refuse_sends;
 
-static int capture_send(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf)
+static int capture_send(struct stow_transport* transport, struct stow_connection* connection, struct net_buf* buf)
 {
     ARG_UNUSED(transport);
-    ARG_UNUSED(session_id);
+    ARG_UNUSED(connection);
     if (atomic_get(&refuse_sends) != 0)
     {
         return -EIO;
@@ -47,6 +47,8 @@ static struct stow_transport transport = {
     .headroom = TEST_HEADROOM,
     .tailroom = TEST_TAILROOM,
 };
+
+static struct stow_connection connection;
 
 static size_t free_buffers(void)
 {
@@ -90,7 +92,7 @@ static struct net_buf* send_hello(uint32_t limit, size_t hash_len)
 {
     static const char hash[TEST_BUF_SIZE] = { [0 ... TEST_BUF_SIZE - 1] = 'h' };
     struct stow_outgoing out;
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, limit), 0);
+    zassert_equal(stow_outgoing_begin(&out, &connection, limit), 0);
     const struct stow_msg hello = {
         .code = STOW_MSG_HELLO_RESPONSE,
         .tag = TEST_TAG,
@@ -138,7 +140,13 @@ static void after_each(void* fixture)
     zassert_equal(free_buffers(), TEST_BUF_COUNT, "a buffer leaked");
 }
 
-ZTEST_SUITE(stow_outgoing, NULL, NULL, before_each, after_each, NULL);
+static void* setup(void)
+{
+    zassert_equal(stow_connection_open(&connection, &transport, 0), 0);
+    return NULL;
+}
+
+ZTEST_SUITE(stow_outgoing, NULL, setup, before_each, after_each, NULL);
 
 ZTEST(stow_outgoing, test_a_message_fills_the_room_between_headroom_and_tailroom)
 {
@@ -155,7 +163,7 @@ ZTEST(stow_outgoing, test_a_limit_caps_the_message)
 ZTEST(stow_outgoing, test_a_response_is_sent_with_its_tag)
 {
     struct stow_outgoing out;
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, 0U), 0);
+    zassert_equal(stow_outgoing_begin(&out, &connection, 0U), 0);
     (void)stow_msg_write(&out.writer, &(struct stow_msg){ .code = STOW_MSG_OK, .tag = TEST_TAG });
     zassert_equal(stow_outgoing_send(&out), 0);
 
@@ -180,7 +188,7 @@ ZTEST(stow_outgoing, test_an_update_or_request_that_does_not_fit_is_dropped)
 {
     const uint32_t tiny = 2U;
     struct stow_outgoing out;
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, tiny), 0);
+    zassert_equal(stow_outgoing_begin(&out, &connection, tiny), 0);
     (void)stow_msg_write(&out.writer, &(struct stow_msg){ .code = STOW_MSG_UPDATE, .tag = STOW_TAG_NONE, .count = 1 });
     const struct stow_msg_entry entry = {
         .id = 1,
@@ -190,7 +198,7 @@ ZTEST(stow_outgoing, test_an_update_or_request_that_does_not_fit_is_dropped)
     (void)stow_msg_put_entry(&out.writer, &entry);
     zassert_equal(stow_outgoing_send(&out), -E2BIG);
 
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, tiny), 0);
+    zassert_equal(stow_outgoing_begin(&out, &connection, tiny), 0);
     (void)stow_msg_write(&out.writer, &(struct stow_msg){ .code = STOW_MSG_HELLO, .tag = TEST_TAG });
     zassert_equal(stow_outgoing_send(&out), -E2BIG);
     expect_nothing_sent();
@@ -200,7 +208,7 @@ ZTEST(stow_outgoing, test_a_refused_send_releases_the_buffer)
 {
     atomic_set(&refuse_sends, 1);
     struct stow_outgoing out;
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, 0U), 0);
+    zassert_equal(stow_outgoing_begin(&out, &connection, 0U), 0);
     (void)stow_msg_write(&out.writer, &(struct stow_msg){ .code = STOW_MSG_OK, .tag = TEST_TAG });
     zassert_equal(stow_outgoing_send(&out), -EIO);
     expect_nothing_sent();
@@ -209,13 +217,13 @@ ZTEST(stow_outgoing, test_a_refused_send_releases_the_buffer)
 ZTEST(stow_outgoing, test_finish_yields_a_message_sent_later)
 {
     struct stow_outgoing out;
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, 0U), 0);
+    zassert_equal(stow_outgoing_begin(&out, &connection, 0U), 0);
     (void)stow_msg_write(&out.writer, &(struct stow_msg){ .code = STOW_MSG_HELLO, .tag = TEST_TAG });
     struct net_buf* finished = NULL;
     zassert_equal(stow_outgoing_finish(&out, &finished), 0);
     expect_nothing_sent();
 
-    zassert_equal(stow_transport_send(&transport, TEST_SESSION, finished), 0);
+    zassert_equal(stow_transport_send(&connection, finished), 0);
     struct net_buf* buf = next_sent();
     zassert_equal(read_sent(buf).code, STOW_MSG_HELLO);
     net_buf_unref(buf);
@@ -224,7 +232,7 @@ ZTEST(stow_outgoing, test_finish_yields_a_message_sent_later)
 ZTEST(stow_outgoing, test_drop_sends_nothing)
 {
     struct stow_outgoing out;
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, 0U), 0);
+    zassert_equal(stow_outgoing_begin(&out, &connection, 0U), 0);
     (void)stow_msg_write(&out.writer, &(struct stow_msg){ .code = STOW_MSG_OK, .tag = TEST_TAG });
     stow_outgoing_drop(&out);
     expect_nothing_sent();
@@ -239,7 +247,7 @@ ZTEST(stow_outgoing, test_begin_is_refused_when_the_pool_is_empty)
         zassert_not_null(taken[i]);
     }
     struct stow_outgoing out;
-    zassert_equal(stow_outgoing_begin(&out, &transport, TEST_SESSION, 0U), -EBUSY);
+    zassert_equal(stow_outgoing_begin(&out, &connection, 0U), -EBUSY);
     for (size_t i = 0; i < ARRAY_SIZE(taken); i++)
     {
         net_buf_unref(taken[i]);

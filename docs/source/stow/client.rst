@@ -28,7 +28,7 @@ The peer's schema is composed and validated as in the peer's own build. ``genera
 Connecting
 ==========
 
-A client endpoint holds the schema peers are checked against. Transports open sessions on it, and each session is a peer. Over COBS, the link's server is optional and the app opens the client session once the link is up:
+A client endpoint holds the schema peers are checked against. The app opens a client session with it on an open connection, and each session is a peer. Over COBS, the app opens the client session once the link is up:
 
 .. code-block:: c
 
@@ -36,16 +36,14 @@ A client endpoint holds the schema peers are checked against. Transports open se
 
    static struct stow_cobs_transport device_link;
    static const struct stow_cobs_transport_config device_link_config = {
-       .server = &stow_protocol_endpoint,
-       .session_id = DEVICE_SESSION,
        /* pools and write callback */
    };
 
    stow_cobs_transport_init(&device_link, &device_link_config);
-   stow_cobs_transport_open(&device_link);
-   stow_cobs_transport_open_client(&device_link, &device_client.endpoint);
+   stow_cobs_transport_open(&device_link, STOW_ROLE_GUEST);
+   stow_client_open(&device_client, &device_link.connection);
 
-The app opens and closes sessions through its transport (``stow_cobs_transport_close_client``, or ``stow_cobs_transport_close`` for the whole link); the client never does. A device can be server and client on one link, and when a client-enabled peer has no server, it answers the Hello with UNKNOWN_MSG and ``connected`` reports ``-EPROTO``. Up to ``CONFIG_STOW_CLIENT_MAX_PEERS`` peers can exist at once, counting closed peers still referenced by the app or by events.
+The app closes the client session with ``stow_client_close``, or the whole connection with ``stow_cobs_transport_close``; the client never does. A device can be server and client on one connection, and when a client-enabled peer has no server, it answers the Hello with UNKNOWN_MSG and ``connected`` reports ``-EPROTO``. Up to ``CONFIG_STOW_CLIENT_MAX_PEERS`` peers can exist at once, counting closed peers still referenced by the app or by events.
 
 When a session opens, the client verifies the peer: it sends Hello, then Describe filtered to the bound names, and matches items by name. An item is available when its type and constraints match exactly, missing when the peer lacks it and incompatible otherwise. Requests naming a missing or incompatible item fail with ``-ENOTSUP``. An item whose description is too large for the peer to send is incompatible. Peer schemas must follow the :ref:`compatibility rule <stow-compatibility>`.
 
@@ -60,7 +58,7 @@ Hooks are registered statically and run on the client thread. A peer is borrowed
        if (err != SUCCESS)
        {
            LOG_ERR("Device could not be verified (%d)", err);
-           stow_cobs_transport_close_client(&device_link);
+           stow_client_close(&device_link.connection);
            return;
        }
        stow_client_peer_ref(peer);

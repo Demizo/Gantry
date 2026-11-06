@@ -56,7 +56,12 @@ if(CONFIG_GANTRY_BUILD_LIBRARY)
   endif()
 
   if(CONFIG_STOW_PROTOCOL OR CONFIG_STOW_CLIENT)
-    zephyr_library_sources(lib/stow/stow_msg.c lib/stow/stow_runtime.c lib/stow/stow_transport.c)
+    zephyr_library_sources(
+      lib/stow/stow_connection.c
+      lib/stow/stow_msg.c
+      lib/stow/stow_runtime.c
+      lib/stow/stow_transport.c
+    )
   endif()
 
   if(CONFIG_STOW_COBS_TRANSPORT)
@@ -68,7 +73,6 @@ if(CONFIG_GANTRY_BUILD_LIBRARY)
       lib/stow/stow_client.c
       lib/stow/stow_client_slots.c
       lib/stow/stow_client_verify.c
-      lib/stow/stow_mux.c
     )
   endif()
 

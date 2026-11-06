@@ -105,7 +105,7 @@ ZTEST(stow_client_faults, test_a_refused_send_fails_at_once)
     zassert_equal(event.err, -EBUSY, "a refused Hello did not fail verification");
     struct stow_client_peer* failed = event.peer;
     PASS_OWNERSHIP(failed);
-    test_close_client(&refused);
+    test_link_close(&refused);
     test_settle();
     stow_client_peer_unref(failed);
 }
@@ -209,7 +209,7 @@ ZTEST(stow_client_faults, test_a_message_queued_before_a_reopen_is_dropped)
     struct net_buf* stale = net_buf_alloc(link.to_client.pool, K_NO_WAIT);
     zassert_not_null(stale);
     net_buf_add_mem(stale, stale_hello, sizeof(stale_hello));
-    test_peer_client.endpoint.receive(&test_peer_client.endpoint, link.session_id, stale);
+    stow_connection_receive(&link.client_end, stale);
     net_buf_unref(stale);
 
     test_block_disconnected();
@@ -279,10 +279,7 @@ ZTEST(stow_client_faults, test_a_peer_that_cannot_be_verified_is_reported)
     struct test_link silent;
     test_link_init(&silent, &test_peer_client);
     atomic_set(&silent.drop_responses, 1);
-    zassert_equal(
-        stow_protocol_endpoint.session_opened(
-            &stow_protocol_endpoint, silent.session_id, STOW_ROLE_GUEST, &silent.to_client),
-        0);
+    zassert_equal(stow_connection_open(&silent.server_end, &silent.to_client, STOW_ROLE_GUEST), 0);
     zassert_equal(test_open_client(&silent), 0);
     zassert_equal(test_open_client(&silent), -EALREADY);
 

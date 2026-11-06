@@ -13,7 +13,6 @@ target_include_directories(app PRIVATE
 
 target_sources(app PRIVATE
     src/main.c
-    src/session_manager.c
     src/msg_event.c
     src/uart_interface.c
     src/ble_manager.c

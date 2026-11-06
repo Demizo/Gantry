@@ -14,6 +14,7 @@
 
 #include "uart_interface.h"
 
+#include <gantry/cobs_framer.h>
 #include <gantry/error.h>
 #include <gantry/module.h>
 #include <gantry/stow/stow_cobs_transport.h>
@@ -22,8 +23,6 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net_buf.h>
 #include <zephyr/sys/ring_buffer.h>
-
-#include "session_manager.h"
 
 /**
  * @brief Logger for module
@@ -34,10 +33,14 @@ LOG_MODULE_REGISTER(uart_interface, CONFIG_UART_INTERFACE_LOG_LEVEL);
 //* Local Definitions
 //**********************************************************
 
+#define MESSAGE_BUF_COUNT 5U
+#define FRAME_BUF_COUNT 4U
+
 //**********************************************************
 //* Static Function Declarations
 //**********************************************************
 
+static int queue_frame(struct net_buf* frame, void* user_data);
 static void uart_isr(const struct device* dev, void* user_data);
 static void uart_interface_init(void);
 static void uart_interface_thread(void* arg1, void* arg2, void* arg3);
@@ -47,6 +50,11 @@ static void uart_interface_thread(void* arg1, void* arg2, void* arg3);
 //**********************************************************
 
 K_MSGQ_DEFINE(uart_tx_queue, sizeof(struct net_buf*), CONFIG_UART_INTERFACE_QUEUE_DEPTH, sizeof(void*));
+NET_BUF_POOL_DEFINE(uart_message_pool, MESSAGE_BUF_COUNT, CONFIG_MAX_STOW_MESSAGE_SIZE, 0, NULL);
+NET_BUF_POOL_DEFINE(uart_frame_pool, FRAME_BUF_COUNT, COBS_ENCODE_MAX_SIZE(CONFIG_MAX_STOW_MESSAGE_SIZE), 0, NULL);
+
+// Raw COBS transport carrying the Stow connection over UART
+static struct stow_cobs_transport uart_link;
 
 static const struct device* uart_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
 
@@ -64,6 +72,23 @@ RING_BUF_DECLARE(rx_ring_buf, CONFIG_UART_INTERFACE_RX_RING_BUF_SIZE);
 //**********************************************************
 //* Static Function Definitions
 //**********************************************************
+
+/**
+ * @brief Queue an encoded frame for the interface thread to send
+ *
+ * @details Matches @ref stow_cobs_write_t.
+ *
+ * @param frame Encoded frame
+ * @param user_data Unused
+ *
+ * @return SUCCESS when the frame was queued
+ * @return -ENOBUFS when the queue is full
+ */
+static int queue_frame(struct net_buf* frame, void* user_data)
+{
+    ARG_UNUSED(user_data);
+    return (k_msgq_put(&uart_tx_queue, (const void*)&frame, K_NO_WAIT) == 0) ? SUCCESS : -ENOBUFS;
+}
 
 static void uart_isr(const struct device* dev, void* user_data)
 {
@@ -90,6 +115,21 @@ static void uart_interface_init(void)
     {
         LOG_ERR("UART device not ready");
         return;
+    }
+
+    const struct stow_cobs_transport_config config = {
+        .message_pool = &uart_message_pool,
+        .frame_pool = &uart_frame_pool,
+        .write = queue_frame,
+    };
+    int ret = stow_cobs_transport_init(&uart_link, &config);
+    ASSERT(ret == SUCCESS, "Failed to initialize the UART transport");
+
+    // The UART connection is always open
+    ret = stow_cobs_transport_open(&uart_link, STOW_ROLE_ANY);
+    if (ret != SUCCESS)
+    {
+        LOG_ERR("Failed to open the UART connection: %d", ret);
     }
 
     // Configure UART interrupts

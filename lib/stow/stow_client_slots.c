@@ -53,7 +53,7 @@ static atomic_t next_tag;
 
 /**
  * @brief Sequence number of the next slot taken, unique across peers because a send posted just before its session
- * closes reaches the session that reopens on the same endpoint and ID, which may be another peer
+ * closes reaches the session that reopens on the same connection, which may be another peer
  */
 static atomic_t next_seq;
 
@@ -268,10 +268,10 @@ void z_stow_client_slot_fail_all(struct stow_client_peer* peer)
 
 int z_stow_client_slot_send(struct stow_client_peer* peer, struct slot* slot, struct net_buf* buf)
 {
-    int ret = stow_transport_send(peer->session.transport, peer->session.id, buf);
+    int ret = stow_transport_send(peer->session.connection, buf);
     if (ret != SUCCESS)
     {
-        LOG_WRN("Transport refused a request to session %u (%d)", peer->session.id, ret);
+        LOG_WRN("Transport refused a request (%d)", ret);
         z_stow_client_slot_fail(peer, slot, -EBUSY);
         return -EBUSY;
     }
@@ -329,7 +329,7 @@ bool z_stow_client_slots_expire(struct stow_client_peer* peer, int64_t now)
             continue;
         }
 
-        LOG_WRN("Request with tag %u to session %u timed out", slot->tag, peer->session.id);
+        LOG_WRN("Request with tag %u timed out", slot->tag);
         k_spinlock_key_t key = k_spin_lock(&peer->lock);
         peer->slots.quarantined |= BIT(slot->tag);
         peer->slots.quarantine_until[slot->tag] = now + (int64_t)QUARANTINE_TIMEOUTS * peer->timeout_ms;

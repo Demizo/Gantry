@@ -40,7 +40,7 @@ int peer_link_up(void);
  *
  * @details Call once the peer's side of the link is up too.
  *
- * @return SUCCESS, or the transport's error
+ * @return the results of stow_client_open
  */
 int peer_link_connect(void);
 

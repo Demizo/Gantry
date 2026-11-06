@@ -6,8 +6,8 @@
 
 #include "test_common.h"
 
-#define SESSION_A 31
-#define SESSION_B 32
+static struct stow_connection connection_a;
+static struct stow_connection connection_b;
 
 static void before_each(void* fixture)
 {
@@ -18,8 +18,8 @@ static void before_each(void* fixture)
 static void after_each(void* fixture)
 {
     (void)fixture;
-    test_endpoint_close(SESSION_A);
-    test_endpoint_close(SESSION_B);
+    stow_connection_close(&connection_a);
+    stow_connection_close(&connection_b);
     test_sync();
     test_drain_captures();
 }
@@ -29,15 +29,15 @@ ZTEST_SUITE(stow_protocol_subscribe, NULL, NULL, before_each, after_each, NULL);
 /**
  * @brief Submit a Subscribe request and verify it returns OK
  */
-static void subscribe_ok(uint32_t session_id, uint32_t item_id)
+static void subscribe_ok(struct stow_connection* connection, uint32_t item_id)
 {
     uint8_t req[16];
     int len = test_build_with_id(req, sizeof(req), STOW_MSG_SUBSCRIBE, TEST_TAG, item_id);
-    zassert_equal(test_submit_rx(session_id, req, len), 0);
+    zassert_equal(test_submit_rx(connection, req, len), 0);
 
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);
-    zassert_equal(cap.session_id, session_id);
+    zassert_equal_ptr(cap.connection, connection);
 
     uint32_t resp_cmd;
     zcbor_state_t dec[4];
@@ -48,10 +48,10 @@ static void subscribe_ok(uint32_t session_id, uint32_t item_id)
 
 ZTEST(stow_protocol_subscribe, test_multi_session_subscribe_fans_out_to_both)
 {
-    test_open_session(SESSION_A, STOW_ROLE_GUEST);
-    test_open_session(SESSION_B, STOW_ROLE_GUEST);
-    subscribe_ok(SESSION_A, STOW_ID_TEST_INT);
-    subscribe_ok(SESSION_B, STOW_ID_TEST_INT);
+    test_open(&connection_a, STOW_ROLE_GUEST);
+    test_open(&connection_b, STOW_ROLE_GUEST);
+    subscribe_ok(&connection_a, STOW_ID_TEST_INT);
+    subscribe_ok(&connection_b, STOW_ID_TEST_INT);
 
     data_value_t v = { .type = STOW_ITEM_TYPE_INT, .data.int_value = 99 };
     zassert_equal(stow_set(STOW_ID_TEST_INT, v), 0);
@@ -68,8 +68,8 @@ ZTEST(stow_protocol_subscribe, test_multi_session_subscribe_fans_out_to_both)
         zassert_true(test_decode_response_header(cap.buf, &cmd, NULL, dec, ARRAY_SIZE(dec)));
         zassert_equal(cmd, STOW_MSG_UPDATE);
 
-        if (cap.session_id == SESSION_A) got_a = true;
-        if (cap.session_id == SESSION_B) got_b = true;
+        if (cap.connection == &connection_a) got_a = true;
+        if (cap.connection == &connection_b) got_b = true;
         net_buf_unref(cap.buf);
     }
     zassert_true(got_a);
@@ -78,13 +78,13 @@ ZTEST(stow_protocol_subscribe, test_multi_session_subscribe_fans_out_to_both)
 
 ZTEST(stow_protocol_subscribe, test_session_close_removes_subscription)
 {
-    test_open_session(SESSION_A, STOW_ROLE_GUEST);
-    test_open_session(SESSION_B, STOW_ROLE_GUEST);
-    subscribe_ok(SESSION_A, STOW_ID_TEST_INT);
-    subscribe_ok(SESSION_B, STOW_ID_TEST_INT);
+    test_open(&connection_a, STOW_ROLE_GUEST);
+    test_open(&connection_b, STOW_ROLE_GUEST);
+    subscribe_ok(&connection_a, STOW_ID_TEST_INT);
+    subscribe_ok(&connection_b, STOW_ID_TEST_INT);
 
     // Close A
-    test_endpoint_close(SESSION_A);
+    stow_connection_close(&connection_a);
     test_sync();
     test_drain_captures();
 
@@ -94,7 +94,7 @@ ZTEST(stow_protocol_subscribe, test_session_close_removes_subscription)
     // Only B should still receive an update
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);
-    zassert_equal(cap.session_id, SESSION_B);
+    zassert_equal_ptr(cap.connection, &connection_b);
     net_buf_unref(cap.buf);
 
     cap = test_await_tx(K_MSEC(50));
@@ -104,11 +104,11 @@ ZTEST(stow_protocol_subscribe, test_session_close_removes_subscription)
 ZTEST(stow_protocol_subscribe, test_auth_drop_auto_revokes_subscription)
 {
     // Start with SESSION role so we can subscribe to TestSessionInt
-    test_open_session(SESSION_A, STOW_ROLE_SESSION);
-    subscribe_ok(SESSION_A, STOW_ID_TEST_SESSION_INT);
+    test_open(&connection_a, STOW_ROLE_SESSION);
+    subscribe_ok(&connection_a, STOW_ID_TEST_SESSION_INT);
 
     // Switch role to GUEST
-    zassert_equal(stow_protocol_session_set_roles(SESSION_A, STOW_ROLE_GUEST), 0);
+    zassert_equal(stow_protocol_set_roles(&connection_a, STOW_ROLE_GUEST), 0);
     test_sync();
     test_drain_captures();
 
@@ -123,12 +123,12 @@ ZTEST(stow_protocol_subscribe, test_auth_drop_auto_revokes_subscription)
 
 ZTEST(stow_protocol_subscribe, test_auth_raise_does_not_resubscribe)
 {
-    test_open_session(SESSION_A, STOW_ROLE_SESSION);
-    subscribe_ok(SESSION_A, STOW_ID_TEST_SESSION_INT);
+    test_open(&connection_a, STOW_ROLE_SESSION);
+    subscribe_ok(&connection_a, STOW_ID_TEST_SESSION_INT);
 
     // Drop then raise back, subscription should remain revoked
-    zassert_equal(stow_protocol_session_set_roles(SESSION_A, STOW_ROLE_GUEST), 0);
-    zassert_equal(stow_protocol_session_set_roles(SESSION_A, STOW_ROLE_SESSION), 0);
+    zassert_equal(stow_protocol_set_roles(&connection_a, STOW_ROLE_GUEST), 0);
+    zassert_equal(stow_protocol_set_roles(&connection_a, STOW_ROLE_SESSION), 0);
     test_sync();
     test_drain_captures();
 

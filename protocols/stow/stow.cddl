@@ -1,5 +1,6 @@
 ; Stow protocol, version 1. Every message is [code, tag, ...].
 
+; A node answers a misdirected non-request with nothing
 message = request / response
 request = hello / describe / get / set / subscribe / unsubscribe
 response = hello-response / describe-response / get-response / update / ok / error

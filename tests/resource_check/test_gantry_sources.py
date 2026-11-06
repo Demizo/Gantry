@@ -100,8 +100,8 @@ def test_keeping_a_message_the_queue_refused_is_reported(tmp_path, library_annot
         tmp_path,
         library_annotations,
         LIB / "stow" / "stow_runtime.c",
-        'queue full", session_id);\n        net_buf_unref(held);',
-        'queue full", session_id);',
+        'queue full");\n        net_buf_unref(held);',
+        'queue full");',
     )
 
     assert any("'held'" in f.text and "not released" in f.text for f in findings)

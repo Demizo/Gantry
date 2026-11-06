@@ -13,8 +13,8 @@
 
 #include <gantry/error.h>
 #include <gantry/module.h>
+#include <gantry/stow/stow_client.h>
 #include <gantry/stow/stow_cobs_transport.h>
-#include <gantry/stow/stow_protocol.h>
 #include <zephyr/drivers/uart.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -32,7 +32,6 @@ LOG_MODULE_REGISTER(peer_link, LOG_LEVEL_INF);
 #define MESSAGE_SIZE 512U
 #define MESSAGE_COUNT 8U
 #define FRAME_COUNT 8U
-#define SESSION_ID 1U
 #define RX_RING_SIZE 1024U
 #define STACK_SIZE 2048U
 #define PRIORITY 6
@@ -102,9 +101,6 @@ static void uart_isr(const struct device* dev, void* user_data)
 static void peer_link_init(void)
 {
     const struct stow_cobs_transport_config config = {
-        .server = &stow_protocol_endpoint,
-        .session_id = SESSION_ID,
-        .roles = STOW_ROLE_ANY,
         .message_pool = &message_pool,
         .frame_pool = &frame_pool,
         .write = queue_frame,
@@ -169,8 +165,8 @@ static void peer_link_thread(void* arg1, void* arg2, void* arg3)
 //* Public Function Definitions
 //**********************************************************
 
-int peer_link_up(void) { return stow_cobs_transport_open(&link); }
+int peer_link_up(void) { return stow_cobs_transport_open(&link, STOW_ROLE_ANY); }
 
-int peer_link_connect(void) { return stow_cobs_transport_open_client(&link, &peer_client.endpoint); }
+int peer_link_connect(void) { return stow_client_open(&peer_client, &link.connection); }
 
 void peer_link_down(void) { stow_cobs_transport_close(&link); }

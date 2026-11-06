@@ -16,7 +16,7 @@
 #include <gantry/error.h>
 #include <gantry/ownership.h>
 #include <gantry/stow/stow_cobs_transport.h>
-#include <gantry/stow/stow_mux.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_transport.h>
 #include <sys/errno.h>
 #include <zephyr/net_buf.h>
@@ -27,16 +27,16 @@
 //* Static Function Declarations
 //**********************************************************
 
-static int cobs_send(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf);
+static int cobs_send(struct stow_transport* transport, struct stow_connection* connection, struct net_buf* buf);
 static void on_frame(struct net_buf* buf, void* user_data);
 
 //**********************************************************
 //* Static Function Definitions
 //**********************************************************
 
-static int cobs_send(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf)
+static int cobs_send(struct stow_transport* transport, struct stow_connection* connection, struct net_buf* buf)
 {
-    ARG_UNUSED(session_id);
+    ARG_UNUSED(connection);
     struct stow_cobs_transport* cobs = CONTAINER_OF(transport, struct stow_cobs_transport, transport);
 
     struct net_buf* frame = NULL;
@@ -62,7 +62,7 @@ static void on_frame(struct net_buf* buf, void* user_data)
 {
     struct stow_cobs_transport* cobs = user_data;
 
-    stow_mux_receive(&cobs->mux, buf);
+    stow_connection_receive(&cobs->connection, buf);
     net_buf_unref(buf);
 }
 
@@ -73,7 +73,7 @@ static void on_frame(struct net_buf* buf, void* user_data)
 int stow_cobs_transport_init(struct stow_cobs_transport* cobs, const struct stow_cobs_transport_config* config)
 {
     if (cobs == NULL || config == NULL || config->message_pool == NULL || config->frame_pool == NULL ||
-        config->write == NULL || (!IS_ENABLED(CONFIG_STOW_CLIENT) && config->server == NULL))
+        config->write == NULL)
     {
         return -EINVAL;
     }
@@ -87,30 +87,23 @@ int stow_cobs_transport_init(struct stow_cobs_transport* cobs, const struct stow
         .headroom = 0U,
         .tailroom = 0U,
     };
+    cobs->connection = (struct stow_connection){ 0 };
     atomic_clear(&cobs->reset_pending);
-    stow_mux_init(&cobs->mux, &cobs->transport, config->session_id, config->server, config->roles);
 
     return cobs_frame_decoder_init(&cobs->decoder, config->message_pool, on_frame, cobs);
 }
 
-int stow_cobs_transport_open(struct stow_cobs_transport* cobs)
+int stow_cobs_transport_open(struct stow_cobs_transport* cobs, stow_role_t roles)
 {
     atomic_set(&cobs->reset_pending, 1);
-    return stow_mux_open(&cobs->mux);
+    return stow_connection_open(&cobs->connection, &cobs->transport, roles);
 }
 
 void stow_cobs_transport_close(struct stow_cobs_transport* cobs)
 {
     atomic_set(&cobs->reset_pending, 1);
-    stow_mux_close(&cobs->mux);
+    stow_connection_close(&cobs->connection);
 }
-
-int stow_cobs_transport_open_client(struct stow_cobs_transport* cobs, const struct stow_endpoint* client)
-{
-    return stow_mux_open_client(&cobs->mux, client);
-}
-
-void stow_cobs_transport_close_client(struct stow_cobs_transport* cobs) { stow_mux_close_client(&cobs->mux); }
 
 int stow_cobs_transport_feed(struct stow_cobs_transport* cobs, const uint8_t* data, size_t len)
 {

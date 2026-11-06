@@ -9,6 +9,7 @@
 #include <gantry/memory.h>
 #include <gantry/stow/stow.h>
 #include <gantry/stow/stow_client.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_protocol.h>
 #include <gantry/stow/stow_transport.h>
 #include <generated_peer_stow_client.h>
@@ -56,15 +57,17 @@ struct test_hook_event
 /**
  * @brief A loopback link between the client and the server, with fault injection
  *
- * @details Each counter applies to that many of the next messages in its direction. A duplicated response is
- * delivered at once and its copy is held.
+ * @details One connection at each end: the client end sends through @ref test_link.to_server, the server end through
+ * @ref test_link.to_client. Each counter applies to that many of the next messages in its direction. A duplicated
+ * response is delivered at once and its copy is held.
  */
 struct test_link
 {
     const struct stow_client_endpoint* client;
     struct stow_transport to_server;
     struct stow_transport to_client;
-    uint32_t session_id;
+    struct stow_connection client_end;
+    struct stow_connection server_end;
     atomic_t drop_requests;
     atomic_t refuse_requests;
     atomic_t drop_responses;
@@ -122,11 +125,18 @@ struct stow_client_peer* test_connect(
 void test_disconnect(struct test_link* link, struct stow_client_peer* peer);
 
 /**
- * @brief Close the link's session on the client side only
+ * @brief Close the link's client session only
  *
  * @param link The link
  */
 void test_close_client(struct test_link* link);
+
+/**
+ * @brief Close both ends of a link
+ *
+ * @param link The link
+ */
+void test_link_close(struct test_link* link);
 
 /**
  * @brief Deliver every held response
@@ -156,19 +166,19 @@ void test_await_blocked_disconnected(void);
 void test_unblock_disconnected(void);
 
 /**
- * @brief Prepare a link without connecting it
+ * @brief Prepare a link and open its client end's connection, with no client session and no server end
  *
  * @param link Link to set up
- * @param client Client endpoint the link's sessions open on
+ * @param client Client endpoint the link's client sessions open with
  */
 void test_link_init(struct test_link* link, const struct stow_client_endpoint* client);
 
 /**
- * @brief Open the client end of a link
+ * @brief Open a client session on the client end of a link
  *
  * @param link The link
  *
- * @return The endpoint's result
+ * @return The result of stow_client_open
  */
 int test_open_client(struct test_link* link);
 

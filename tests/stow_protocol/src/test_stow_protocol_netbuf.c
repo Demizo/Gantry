@@ -6,7 +6,7 @@
 
 #include "test_common.h"
 
-#define SESSION_ID 51
+static struct stow_connection connection;
 
 static void before_each(void* fixture)
 {
@@ -17,7 +17,7 @@ static void before_each(void* fixture)
 static void after_each(void* fixture)
 {
     (void)fixture;
-    test_endpoint_close(SESSION_ID);
+    stow_connection_close(&connection);
     test_sync();
     test_drain_captures();
 }
@@ -26,11 +26,11 @@ ZTEST_SUITE(stow_protocol_netbuf, NULL, NULL, before_each, after_each, NULL);
 
 ZTEST(stow_protocol_netbuf, test_response_has_reserved_headroom_and_tailroom)
 {
-    test_open_session(SESSION_ID, STOW_ROLE_GUEST);
+    test_open(&connection, STOW_ROLE_GUEST);
 
     uint8_t req[8];
     int len = test_build_simple(req, sizeof(req), STOW_MSG_HELLO, TEST_TAG);
-    zassert_equal(test_submit_rx(SESSION_ID, req, len), 0);
+    zassert_equal(test_submit_rx(&connection, req, len), 0);
 
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);
@@ -51,11 +51,11 @@ ZTEST(stow_protocol_netbuf, test_response_has_reserved_headroom_and_tailroom)
 
 ZTEST(stow_protocol_netbuf, test_app_can_prepend_headers_and_append_footers)
 {
-    test_open_session(SESSION_ID, STOW_ROLE_GUEST);
+    test_open(&connection, STOW_ROLE_GUEST);
 
     uint8_t req[8];
     int len = test_build_simple(req, sizeof(req), STOW_MSG_HELLO, TEST_TAG);
-    zassert_equal(test_submit_rx(SESSION_ID, req, len), 0);
+    zassert_equal(test_submit_rx(&connection, req, len), 0);
 
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);
@@ -95,11 +95,11 @@ ZTEST(stow_protocol_netbuf, test_app_can_prepend_headers_and_append_footers)
 
 ZTEST(stow_protocol_netbuf, test_hello_reports_the_largest_message_a_buffer_holds)
 {
-    test_open_session(SESSION_ID, STOW_ROLE_GUEST);
+    test_open(&connection, STOW_ROLE_GUEST);
 
     uint8_t req[8];
     int len = test_build_simple(req, sizeof(req), STOW_MSG_HELLO, TEST_TAG);
-    zassert_equal(test_submit_rx(SESSION_ID, req, len), 0);
+    zassert_equal(test_submit_rx(&connection, req, len), 0);
 
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);

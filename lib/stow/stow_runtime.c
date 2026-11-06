@@ -8,8 +8,8 @@
  * @file
  * @brief Stow session runtime
  *
- * @details Transports open, close and deliver to sessions from their own context; the instance's thread handles the
- * signals and queued entries that leaves, and calls the role.
+ * @details Connections open, close and deliver to sessions from their transport's context; the instance's thread
+ * handles the signals and queued entries that leaves, and calls the role.
  *
  * @author Demizo (demizodemazo@gmail.com)
  *
@@ -19,7 +19,6 @@
 #include <gantry/event.h>
 #include <gantry/ownership.h>
 #include <gantry/stow/stow_runtime.h>
-#include <gantry/stow/stow_transport.h>
 #include <stdbool.h>
 #include <sys/errno.h>
 #include <zephyr/kernel.h>
@@ -64,14 +63,12 @@ enum session_signal
 static struct stow_session* session_at(const struct stow_runtime* runtime, size_t index);
 static bool is_findable(const struct stow_session* session);
 static bool is_deliverable(const struct stow_session* session);
-static struct stow_session* find_session(
-    const struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id);
+static struct stow_session* find_session(const struct stow_runtime* runtime, const struct stow_connection* connection);
 static int reserve(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id,
+    struct stow_runtime* runtime, struct stow_connection* connection, const void* context,
     struct stow_session** session_out);
 static bool bind_to_session(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id,
-    struct stow_runtime_entry* entry);
+    struct stow_runtime* runtime, const struct stow_connection* connection, struct stow_runtime_entry* entry);
 static int enqueue(struct stow_runtime* runtime, const struct stow_runtime_entry* entry, const void* held);
 
 static void close_if_signalled(struct stow_runtime* runtime, struct stow_session* session);
@@ -96,7 +93,7 @@ static struct stow_session* session_at(const struct stow_runtime* runtime, size_
 }
 
 /**
- * @brief Check that lookups by endpoint and ID find a session
+ * @brief Check that lookups by connection find a session
  *
  * @note Call with the instance locked.
  */
@@ -118,13 +115,12 @@ static bool is_deliverable(const struct stow_session* session)
 /**
  * @note Call with the instance locked.
  */
-static struct stow_session* find_session(
-    const struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id)
+static struct stow_session* find_session(const struct stow_runtime* runtime, const struct stow_connection* connection)
 {
     for (size_t i = 0; i < runtime->session_count; i++)
     {
         struct stow_session* session = session_at(runtime, i);
-        if (is_findable(session) && session->endpoint == endpoint && session->id == session_id)
+        if (is_findable(session) && session->connection == connection)
         {
             return session;
         }
@@ -133,12 +129,12 @@ static struct stow_session* find_session(
 }
 
 /**
- * @brief Reserve a free slot for a session, unless the session is open or opening
+ * @brief Reserve a free slot for a connection's session, unless the connection has one open or opening
  *
  * @return SUCCESS, -EALREADY or -ENOMEM
  */
 static int reserve(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id,
+    struct stow_runtime* runtime, struct stow_connection* connection, const void* context,
     struct stow_session** session_out)
 {
     struct stow_session* free_session = NULL;
@@ -151,9 +147,7 @@ static int reserve(
         {
             free_session = (free_session == NULL) ? session : free_session;
         }
-        else if (
-            (session->state == SESSION_OPENING || is_findable(session)) && session->endpoint == endpoint &&
-            session->id == session_id)
+        else if ((session->state == SESSION_OPENING || is_findable(session)) && session->connection == connection)
         {
             ret = -EALREADY;
         }
@@ -166,8 +160,8 @@ static int reserve(
     {
         free_session->state = SESSION_OPENING;
         free_session->runtime = runtime;
-        free_session->endpoint = endpoint;
-        free_session->id = session_id;
+        free_session->connection = connection;
+        free_session->context = context;
         free_session->signals = 0U;
         free_session->generation++;
         *session_out = free_session;
@@ -177,16 +171,15 @@ static int reserve(
 }
 
 /**
- * @brief Address an entry to an open session and its current generation
+ * @brief Address an entry to a connection's open session and its current generation
  *
- * @return false when no such session is open
+ * @return false when the connection has no open session
  */
 static bool bind_to_session(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id,
-    struct stow_runtime_entry* entry)
+    struct stow_runtime* runtime, const struct stow_connection* connection, struct stow_runtime_entry* entry)
 {
     k_spinlock_key_t key = k_spin_lock(&runtime->lock);
-    struct stow_session* session = find_session(runtime, endpoint, session_id);
+    struct stow_session* session = find_session(runtime, connection);
     if (session != NULL)
     {
         entry->session = session;
@@ -238,7 +231,6 @@ static void close_if_signalled(struct stow_runtime* runtime, struct stow_session
     {
         runtime->role->closed(session);
     }
-    session->transport = NULL;
     stow_session_unref(session);
 }
 
@@ -313,7 +305,7 @@ static void deliver(struct stow_runtime* runtime, const struct stow_runtime_entr
     k_spin_unlock(&runtime->lock, key);
     if (!current)
     {
-        LOG_WRN("Dropped an entry queued for session %u, which closed", session->id);
+        LOG_WRN("Dropped an entry queued for a session that closed");
         return;
     }
 
@@ -393,24 +385,14 @@ static void run(void* p1, void* p2, void* p3)
 //* Public Function Definitions
 //**********************************************************
 
-/** @cond INTERNAL_HIDDEN */
-int z_stow_runtime_open(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id, stow_role_t roles,
-    struct stow_transport* transport)
+int stow_runtime_open(struct stow_runtime* runtime, struct stow_connection* connection, const void* context)
 {
-    if (!stow_transport_usable(transport))
-    {
-        return -EINVAL;
-    }
-
     struct stow_session* session = NULL;
-    int ret = reserve(runtime, endpoint, session_id, &session);
+    int ret = reserve(runtime, connection, context, &session);
     if (ret != SUCCESS)
     {
         return ret;
     }
-    session->roles = roles;
-    session->transport = transport;
     if (runtime->role->accept != NULL)
     {
         ret = runtime->role->accept(session);
@@ -436,31 +418,28 @@ int z_stow_runtime_open(
     return ret;
 }
 
-void z_stow_runtime_close(struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id)
+void stow_runtime_close(struct stow_runtime* runtime, struct stow_connection* connection)
 {
     k_spinlock_key_t key = k_spin_lock(&runtime->lock);
-    struct stow_session* session = find_session(runtime, endpoint, session_id);
+    struct stow_session* session = find_session(runtime, connection);
     if (session != NULL)
     {
         session->signals |= SIGNAL_CLOSE;
     }
     k_spin_unlock(&runtime->lock, key);
 
-    if (session == NULL)
+    if (session != NULL)
     {
-        LOG_WRN("Close for session %u that is not open", session_id);
-        return;
+        k_sem_give(&runtime->wake);
     }
-    k_sem_give(&runtime->wake);
 }
 
-void z_stow_runtime_receive(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id, struct net_buf* buf)
+void stow_runtime_receive(struct stow_runtime* runtime, struct stow_connection* connection, struct net_buf* buf)
 {
     struct stow_runtime_entry entry = { .kind = STOW_RUNTIME_MESSAGE };
-    if (buf == NULL || !bind_to_session(runtime, endpoint, session_id, &entry))
+    if (buf == NULL || !bind_to_session(runtime, connection, &entry))
     {
-        LOG_WRN("Dropping a message for session %u that is not open", session_id);
+        LOG_WRN("Dropping a message for a connection with no session open");
         return;
     }
 
@@ -468,11 +447,10 @@ void z_stow_runtime_receive(
     entry.buf = held;
     if (enqueue(runtime, &entry, held) != SUCCESS)
     {
-        LOG_WRN("Dropping a message for session %u, queue full", session_id);
+        LOG_WRN("Dropping a message, queue full");
         net_buf_unref(held);
     }
 }
-/** @endcond */
 
 int stow_runtime_start(struct stow_runtime* runtime)
 {
@@ -493,11 +471,10 @@ int stow_runtime_start(struct stow_runtime* runtime)
 }
 
 int stow_runtime_post(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id, uint32_t arg,
-    struct net_buf* buf)
+    struct stow_runtime* runtime, struct stow_connection* connection, uint32_t arg, struct net_buf* buf)
 {
     struct stow_runtime_entry entry = { .kind = STOW_RUNTIME_WORK, .arg = arg, .buf = buf };
-    if (!bind_to_session(runtime, endpoint, session_id, &entry))
+    if (!bind_to_session(runtime, connection, &entry))
     {
         release_buf(buf);
         return -ENOTCONN;

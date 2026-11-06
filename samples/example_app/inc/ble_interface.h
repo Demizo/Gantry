@@ -34,11 +34,6 @@
 //* Typedefs, Enums, and Structs
 //**********************************************************
 
-/**
- * @brief Encoded frames waiting to be sent over BLE, as `struct net_buf*`
- */
-extern struct k_msgq ble_tx_queue;
-
 //**********************************************************
 //* Functions
 //**********************************************************

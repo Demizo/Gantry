@@ -6,24 +6,24 @@
 
 #include "test_common.h"
 
-#define SESSION_BASE 41
+static struct stow_connection connections[TEST_FREE_SESSIONS + 1];
 
-static uint32_t g_open_sessions[TEST_FREE_SESSIONS];
-static size_t g_open_session_count;
+static struct stow_connection* g_open_connections[TEST_FREE_SESSIONS];
+static size_t g_open_connection_count;
 
 static void before_each(void* fixture)
 {
     (void)fixture;
     test_reset();
-    g_open_session_count = 0;
+    g_open_connection_count = 0;
 }
 
 static void after_each(void* fixture)
 {
     (void)fixture;
-    for (size_t i = 0; i < g_open_session_count; i++)
+    for (size_t i = 0; i < g_open_connection_count; i++)
     {
-        test_endpoint_close(g_open_sessions[i]);
+        stow_connection_close(g_open_connections[i]);
     }
     test_sync();
     test_drain_captures();
@@ -31,21 +31,21 @@ static void after_each(void* fixture)
 
 ZTEST_SUITE(stow_protocol_sessions, NULL, NULL, before_each, after_each, NULL);
 
-static void open_tracked(uint32_t session_id, stow_role_t roles)
+static void open_tracked(struct stow_connection* connection, stow_role_t roles)
 {
-    int ret = test_endpoint_open(session_id, roles, &test_transport);
-    zassert_equal(ret, 0, "session_open(%u) failed: %d", session_id, ret);
-    zassert_true(g_open_session_count < ARRAY_SIZE(g_open_sessions));
-    g_open_sessions[g_open_session_count++] = session_id;
+    int ret = stow_connection_open(connection, &test_transport, roles);
+    zassert_equal(ret, 0, "open failed: %d", ret);
+    zassert_true(g_open_connection_count < ARRAY_SIZE(g_open_connections));
+    g_open_connections[g_open_connection_count++] = connection;
 }
 
 ZTEST(stow_protocol_sessions, test_max_sessions_then_one_more_returns_enomem)
 {
     for (uint32_t i = 0; i < TEST_FREE_SESSIONS; i++)
     {
-        open_tracked(SESSION_BASE + i, STOW_ROLE_GUEST);
+        open_tracked(&connections[i], STOW_ROLE_GUEST);
     }
-    int ret = test_endpoint_open(SESSION_BASE + TEST_FREE_SESSIONS, STOW_ROLE_GUEST, &test_transport);
+    int ret = stow_connection_open(&connections[TEST_FREE_SESSIONS], &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, -ENOMEM);
 }
 
@@ -53,46 +53,46 @@ ZTEST(stow_protocol_sessions, test_close_frees_slot)
 {
     for (uint32_t i = 0; i < TEST_FREE_SESSIONS; i++)
     {
-        open_tracked(SESSION_BASE + i, STOW_ROLE_GUEST);
+        open_tracked(&connections[i], STOW_ROLE_GUEST);
     }
     // Now the table is full. Close one, sync, then a new id can be opened.
-    test_endpoint_close(SESSION_BASE);
+    stow_connection_close(&connections[0]);
     test_sync();
 
-    int ret = test_endpoint_open(0xABCD, STOW_ROLE_GUEST, &test_transport);
+    int ret = stow_connection_open(&connections[TEST_FREE_SESSIONS], &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, 0);
-    test_endpoint_close(0xABCD);
+    stow_connection_close(&connections[TEST_FREE_SESSIONS]);
 }
 
 ZTEST(stow_protocol_sessions, test_session_open_duplicate_returns_ealready)
 {
-    open_tracked(SESSION_BASE, STOW_ROLE_GUEST);
-    int ret = test_endpoint_open(SESSION_BASE, STOW_ROLE_GUEST, &test_transport);
+    open_tracked(&connections[0], STOW_ROLE_GUEST);
+    int ret = stow_connection_open(&connections[0], &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, -EALREADY);
 }
 
 ZTEST(stow_protocol_sessions, test_open_detects_duplicate_behind_free_slot)
 {
-    open_tracked(SESSION_BASE, STOW_ROLE_GUEST);
-    open_tracked(SESSION_BASE + 1, STOW_ROLE_GUEST);
+    open_tracked(&connections[0], STOW_ROLE_GUEST);
+    open_tracked(&connections[1], STOW_ROLE_GUEST);
 
-    test_endpoint_close(SESSION_BASE);
+    stow_connection_close(&connections[0]);
     test_sync();
 
-    int ret = test_endpoint_open(SESSION_BASE + 1, STOW_ROLE_GUEST, &test_transport);
+    int ret = stow_connection_open(&connections[1], &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, -EALREADY, "duplicate session opened: %d", ret);
 }
 
 ZTEST(stow_protocol_sessions, test_two_sessions_on_one_transport_get_their_own_responses)
 {
-    open_tracked(SESSION_BASE, STOW_ROLE_GUEST);
-    open_tracked(SESSION_BASE + 1, STOW_ROLE_GUEST);
+    open_tracked(&connections[0], STOW_ROLE_GUEST);
+    open_tracked(&connections[1], STOW_ROLE_GUEST);
 
     uint8_t req[8];
     int len = test_build_simple(req, sizeof(req), STOW_MSG_HELLO, 1);
-    zassert_equal(test_submit_rx(SESSION_BASE, req, len), 0);
+    zassert_equal(test_submit_rx(&connections[0], req, len), 0);
     len = test_build_simple(req, sizeof(req), STOW_MSG_HELLO, 2);
-    zassert_equal(test_submit_rx(SESSION_BASE + 1, req, len), 0);
+    zassert_equal(test_submit_rx(&connections[1], req, len), 0);
 
     bool got_a = false;
     bool got_b = false;
@@ -105,12 +105,12 @@ ZTEST(stow_protocol_sessions, test_two_sessions_on_one_transport_get_their_own_r
         zcbor_state_t dec[4];
         zassert_true(test_decode_response_header(cap.buf, &cmd, &tag, dec, ARRAY_SIZE(dec)));
         zassert_equal(cmd, STOW_MSG_HELLO_RESPONSE);
-        if (cap.session_id == SESSION_BASE)
+        if (cap.connection == &connections[0])
         {
             zassert_equal(tag, 1, "session A got session B's response");
             got_a = true;
         }
-        if (cap.session_id == SESSION_BASE + 1)
+        if (cap.connection == &connections[1])
         {
             zassert_equal(tag, 2, "session B got session A's response");
             got_b = true;
@@ -123,31 +123,31 @@ ZTEST(stow_protocol_sessions, test_two_sessions_on_one_transport_get_their_own_r
 
 ZTEST(stow_protocol_sessions, test_close_then_rx_is_dropped)
 {
-    open_tracked(SESSION_BASE, STOW_ROLE_GUEST);
+    open_tracked(&connections[0], STOW_ROLE_GUEST);
 
-    test_endpoint_close(SESSION_BASE);
+    stow_connection_close(&connections[0]);
     test_sync();
     test_drain_captures();
 
     uint8_t req[8];
     int len = test_build_simple(req, sizeof(req), STOW_MSG_HELLO, TEST_TAG);
-    zassert_equal(test_submit_rx(SESSION_BASE, req, len), 0);
+    zassert_equal(test_submit_rx(&connections[0], req, len), 0);
     test_sync();
 
     struct test_capture cap = test_await_tx(K_MSEC(100));
     zassert_is_null(cap.buf);
 
-    g_open_session_count = 0;
+    g_open_connection_count = 0;
 }
 
 ZTEST(stow_protocol_sessions, test_set_auth_lower_blocks_subsequent_get)
 {
-    open_tracked(SESSION_BASE, STOW_ROLE_SESSION);
+    open_tracked(&connections[0], STOW_ROLE_SESSION);
 
     // With SESSION role we can read TestSessionInt
     uint8_t req[16];
     int len = test_build_with_id(req, sizeof(req), STOW_MSG_GET, TEST_TAG, STOW_ID_TEST_SESSION_INT);
-    zassert_equal(test_submit_rx(SESSION_BASE, req, len), 0);
+    zassert_equal(test_submit_rx(&connections[0], req, len), 0);
 
     struct test_capture cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);
@@ -158,11 +158,11 @@ ZTEST(stow_protocol_sessions, test_set_auth_lower_blocks_subsequent_get)
     net_buf_unref(cap.buf);
 
     // Drop roles via dedicated API
-    zassert_equal(stow_protocol_session_set_roles(SESSION_BASE, STOW_ROLE_GUEST), 0);
+    zassert_equal(stow_protocol_set_roles(&connections[0], STOW_ROLE_GUEST), 0);
     test_sync();
     test_drain_captures();
 
-    zassert_equal(test_submit_rx(SESSION_BASE, req, len), 0);
+    zassert_equal(test_submit_rx(&connections[0], req, len), 0);
     cap = test_await_tx(K_SECONDS(1));
     zassert_not_null(cap.buf);
     zassert_true(test_decode_response_header(cap.buf, &cmd, NULL, dec, ARRAY_SIZE(dec)));

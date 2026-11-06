@@ -9,7 +9,7 @@
 
 #include "test_common.h"
 
-#define SESSION_ID 121
+static struct stow_connection connection;
 #define CLIENT_SIDE 0
 
 static void before_each(void* fixture)
@@ -21,7 +21,7 @@ static void before_each(void* fixture)
 static void after_each(void* fixture)
 {
     (void)fixture;
-    test_endpoint_close(SESSION_ID);
+    stow_connection_close(&connection);
     test_sync();
     test_drain_captures();
 }
@@ -54,13 +54,13 @@ static stow_role_t role_mask(const struct protocol_vector* vector)
 static void play(const struct protocol_vector* vector)
 {
     stow_init();
-    test_open_session(SESSION_ID, role_mask(vector));
+    test_open(&connection, role_mask(vector));
     for (size_t i = 0; i < vector->step_count; i++)
     {
         const struct protocol_step* step = &vector->steps[i];
         if (step->side == CLIENT_SIDE)
         {
-            zassert_equal(test_submit_rx(SESSION_ID, step->data, step->len), 0, "%s.steps[%zu]", vector->name, i);
+            zassert_equal(test_submit_rx(&connection, step->data, step->len), 0, "%s.steps[%zu]", vector->name, i);
             continue;
         }
         struct test_capture cap = test_await_tx(K_SECONDS(1));
@@ -84,7 +84,7 @@ static void play(const struct protocol_vector* vector)
     }
     zassert_false(sent_more, "%s: sent more after the last step", vector->name);
 
-    test_endpoint_close(SESSION_ID);
+    stow_connection_close(&connection);
     test_sync();
 }
 

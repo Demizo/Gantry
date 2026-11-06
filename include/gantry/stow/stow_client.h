@@ -8,9 +8,9 @@
  * @file
  * @brief Stow client
  *
- * @details Reads, writes and subscribes to a peer's Stow over the @ref stow_transport contract. A client endpoint is
- * built against the items a peer is expected to have; each session a transport opens on it is a peer, checked against
- * the peer's description when the session opens.
+ * @details Reads, writes and subscribes to a peer's Stow over a @ref stow_connection. A client endpoint is built
+ * against the items a peer is expected to have; each session opened with it is a peer, checked against the peer's
+ * description when the session opens.
  *
  * @author Demizo (demizodemazo@gmail.com)
  *
@@ -20,8 +20,7 @@
 
 #include <gantry/event.h>
 #include <gantry/memory.h>
-#include <gantry/stow/stow_runtime.h>
-#include <gantry/stow/stow_transport.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/types/stow_types.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -89,11 +88,10 @@ struct stow_client_schema
 /**
  * @brief A client endpoint, defined with @ref STOW_CLIENT_ENDPOINT_DEFINE
  *
- * @details Transports open sessions on @ref stow_client_endpoint.endpoint, one peer per session.
+ * @details Each session opened with it by @ref stow_client_open is a peer.
  */
 struct stow_client_endpoint
 {
-    struct stow_endpoint endpoint;           /**< The Stow side of the transport contract */
     const struct stow_client_schema* schema; /**< Items each peer is expected to have */
     uint32_t timeout_ms;                     /**< Request timeout, or 0 for CONFIG_STOW_CLIENT_TIMEOUT_MS */
 };
@@ -173,8 +171,8 @@ struct stow_client_cb
     /**
      * @brief Verification of a peer finished
      *
-     * @details On failure the peer stays unusable, and while its session is open the app closes it through its
-     * transport.
+     * @details On failure the peer stays unusable, and while its session is open the app closes it with
+     * @ref stow_client_close.
      * Missing or incompatible items do not fail verification.
      *
      * @param peer The peer
@@ -207,16 +205,8 @@ struct stow_client_cb
  */
 #define STOW_CLIENT_CB_DEFINE(_name) static const STRUCT_SECTION_ITERABLE(stow_client_cb, _name)
 
-/** @cond INTERNAL_HIDDEN */
-STOW_RUNTIME_ENDPOINT_DECLARE(stow_client);
-/** @endcond */
-
 /**
  * @brief Define a client endpoint for peers with the given schema
- *
- * @details Opening a session fails with -EINVAL for a transport stow_transport_usable() rejects or an empty schema,
- * -EALREADY when the session is open and -ENOMEM when every one of the CONFIG_STOW_CLIENT_MAX_PEERS peers is open or
- * still referenced, or no memory is free.
  *
  * @param _name Name of the @ref stow_client_endpoint
  * @param _schema The generated schema, for example `&device_stow_client_schema`
@@ -224,7 +214,6 @@ STOW_RUNTIME_ENDPOINT_DECLARE(stow_client);
  */
 #define STOW_CLIENT_ENDPOINT_DEFINE(_name, _schema, _timeout_ms) \
     const struct stow_client_endpoint _name = {                  \
-        .endpoint = STOW_RUNTIME_ENDPOINT(stow_client),          \
         .schema = (_schema),                                     \
         .timeout_ms = (_timeout_ms),                             \
     }
@@ -232,6 +221,28 @@ STOW_RUNTIME_ENDPOINT_DECLARE(stow_client);
 //**********************************************************
 //* Functions
 //**********************************************************
+
+/**
+ * @brief Open a client session on a connection, to the peer's server
+ *
+ * @param client Client endpoint the peer is checked against
+ * @param connection An open connection
+ *
+ * @return SUCCESS when the session is open; its peer is reported through the @ref stow_client_cb.connected hooks
+ * @return -ENOTCONN when the connection is not open
+ * @return -EALREADY when the connection has a client session
+ * @return -EINVAL for an empty schema
+ * @return -ENOMEM when every one of the CONFIG_STOW_CLIENT_MAX_PEERS peers is open or still referenced, or no memory
+ * is free
+ */
+int stow_client_open(const struct stow_client_endpoint* client, struct stow_connection* connection);
+
+/**
+ * @brief Close a connection's client session, if one is open
+ *
+ * @param connection The connection
+ */
+void stow_client_close(struct stow_connection* connection);
 
 /**
  * @brief Take a reference to a peer, keeping it valid after a hook or callback returns
@@ -261,13 +272,13 @@ void stow_client_peer_unref(struct stow_client_peer* peer);
 const struct stow_client_endpoint* stow_client_peer_endpoint(struct stow_client_peer* peer);
 
 /**
- * @brief Get the ID the transport gave a peer's session
+ * @brief Get the connection a peer's session is on
  *
  * @param peer The peer
  *
- * @return The session ID
+ * @return The connection
  */
-uint32_t stow_client_peer_session_id(struct stow_client_peer* peer);
+struct stow_connection* stow_client_peer_connection(struct stow_client_peer* peer);
 
 /**
  * @brief Read what a connected peer reported in its Hello Response

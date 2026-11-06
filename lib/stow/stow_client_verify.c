@@ -87,7 +87,7 @@ static int send_verify_request(struct stow_client_peer* peer, enum stow_message_
     }
 
     struct stow_outgoing out;
-    int ret = stow_outgoing_begin(&out, peer->session.transport, peer->session.id, peer->info.max_message);
+    int ret = stow_outgoing_begin(&out, peer->session.connection, peer->info.max_message);
     if (ret != SUCCESS)
     {
         (void)z_stow_client_slot_cancel(peer, slot, slot->seq);
@@ -138,7 +138,7 @@ static void send_describe(struct stow_client_peer* peer, uint32_t start_id)
         }
         if (ret != SUCCESS)
         {
-            LOG_ERR("Describe to session %u failed (%d)", peer->session.id, ret);
+            LOG_ERR("Describe failed (%d)", ret);
             z_stow_client_verify_failed(peer, ret);
         }
         return;
@@ -339,6 +339,6 @@ void z_stow_client_verify_failed(struct stow_client_peer* peer, int err)
     peer->state = PEER_FAILED;
     k_spin_unlock(&peer->lock, key);
 
-    LOG_WRN("Session %u could not be verified (%d)", peer->session.id, err);
+    LOG_WRN("Peer could not be verified (%d)", err);
     CALL_HOOKS(connected, peer, err);
 }

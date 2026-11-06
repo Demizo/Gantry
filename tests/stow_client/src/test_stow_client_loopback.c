@@ -348,7 +348,7 @@ ZTEST(stow_client_loopback, test_an_event_kept_after_its_peer_closes_is_released
     test_disconnect(&other_link, other);
 
     const struct stow_client_update_payload* update = (const struct stow_client_update_payload*)event->data.buf;
-    zassert_equal(stow_client_peer_session_id(update->peer), other_link.session_id);
+    zassert_equal_ptr(stow_client_peer_connection(update->peer), &other_link.client_end);
     zassert_str_equal(((const peer_Point_t*)update->value.value.data.raw_value)->label, "closed");
     event_unref(event);
 
@@ -397,8 +397,7 @@ ZTEST(stow_client_loopback, test_a_peer_slot_is_reused_only_once_released)
     test_link_init(&extra, &test_peer_client);
     zassert_equal(test_open_client(&extra), -ENOMEM);
 
-    stow_protocol_endpoint.session_closed(&stow_protocol_endpoint, links[0].session_id);
-    test_close_client(&links[0]);
+    test_link_close(&links[0]);
     zassert_equal(test_next_hook(TEST_WAIT).hook, TEST_HOOK_DISCONNECTED);
     test_settle();
     zassert_equal(test_open_client(&extra), -ENOMEM, "slot reused while referenced");
@@ -408,7 +407,7 @@ ZTEST(stow_client_loopback, test_a_peer_slot_is_reused_only_once_released)
     struct stow_client_peer* closed = others[0];
     stow_client_peer_unref(closed);
     zassert_equal(test_open_client(&extra), 0);
-    test_close_client(&extra);
+    test_link_close(&extra);
     test_settle();
 
     for (size_t i = 1; i < ARRAY_SIZE(links); i++)

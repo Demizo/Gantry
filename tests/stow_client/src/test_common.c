@@ -29,7 +29,6 @@ K_SEM_DEFINE(disconnected_entered, 0, 1);
 K_SEM_DEFINE(disconnected_gate, 0, 1);
 size_t test_server_headroom;
 size_t test_client_headroom;
-static uint32_t next_session_id = 100;
 
 static void record_hook(struct stow_client_peer* peer, enum test_hook hook, int err)
 {
@@ -121,8 +120,9 @@ static bool take_one(atomic_t* counter)
     return false;
 }
 
-static int send_to_server(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf)
+static int send_to_server(struct stow_transport* transport, struct stow_connection* connection, struct net_buf* buf)
 {
+    ARG_UNUSED(connection);
     struct test_link* link = CONTAINER_OF(transport, struct test_link, to_server);
     if (take_one(&link->refuse_requests))
     {
@@ -130,14 +130,15 @@ static int send_to_server(struct stow_transport* transport, uint32_t session_id,
     }
     if (!take_one(&link->drop_requests))
     {
-        stow_protocol_endpoint.receive(&stow_protocol_endpoint, session_id, buf);
+        stow_connection_receive(&link->server_end, buf);
     }
     net_buf_unref(buf);
     return SUCCESS;
 }
 
-static int send_to_client(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf)
+static int send_to_client(struct stow_transport* transport, struct stow_connection* connection, struct net_buf* buf)
 {
+    ARG_UNUSED(connection);
     struct test_link* link = CONTAINER_OF(transport, struct test_link, to_client);
     if (take_one(&link->drop_responses))
     {
@@ -150,7 +151,7 @@ static int send_to_client(struct stow_transport* transport, uint32_t session_id,
         return (k_msgq_put(&test_held, &held, K_NO_WAIT) == 0) ? SUCCESS : -ENOBUFS;
     }
 
-    link->client->endpoint.receive(&link->client->endpoint, session_id, buf);
+    stow_connection_receive(&link->client_end, buf);
     if (take_one(&link->duplicate_responses))
     {
         struct net_buf* copy_buf = net_buf_ref(buf);
@@ -176,30 +177,25 @@ struct stow_client_peer* test_connect(
     struct test_link* link, const struct stow_client_endpoint* client, stow_role_t roles)
 {
     test_link_init(link, client);
-    zassert_equal(
-        stow_protocol_endpoint.session_opened(&stow_protocol_endpoint, link->session_id, roles, &link->to_client), 0);
+    zassert_equal(stow_connection_open(&link->server_end, &link->to_client, roles), 0);
     zassert_equal(test_open_client(link), 0);
 
     struct test_hook_event event = test_next_hook(TEST_WAIT);
     zassert_equal(event.hook, TEST_HOOK_CONNECTED);
     zassert_equal(event.err, 0, "peer was not verified (%d)", event.err);
-    zassert_equal(stow_client_peer_session_id(event.peer), link->session_id);
+    zassert_equal_ptr(stow_client_peer_connection(event.peer), &link->client_end);
     zassert_equal_ptr(stow_client_peer_endpoint(event.peer), client);
     struct stow_client_peer* peer = event.peer;
     PASS_OWNERSHIP(peer);
     return peer;
 }
 
-int test_open_client(struct test_link* link)
-{
-    return link->client->endpoint.session_opened(&link->client->endpoint, link->session_id, 0, &link->to_server);
-}
+int test_open_client(struct test_link* link) { return stow_client_open(link->client, &link->client_end); }
 
 void test_link_init(struct test_link* link, const struct stow_client_endpoint* client)
 {
     memset(link, 0, sizeof(*link));
     link->client = client;
-    link->session_id = next_session_id++;
     link->to_server = (struct stow_transport){
         .send = send_to_server,
         .pool = &test_link_pool,
@@ -210,17 +206,20 @@ void test_link_init(struct test_link* link, const struct stow_client_endpoint* c
         .pool = &test_link_pool,
         .headroom = test_server_headroom,
     };
+    zassert_equal(stow_connection_open(&link->client_end, &link->to_server, 0), 0);
 }
 
-void test_close_client(struct test_link* link)
+void test_close_client(struct test_link* link) { stow_client_close(&link->client_end); }
+
+void test_link_close(struct test_link* link)
 {
-    link->client->endpoint.session_closed(&link->client->endpoint, link->session_id);
+    stow_connection_close(&link->server_end);
+    stow_connection_close(&link->client_end);
 }
 
 void test_disconnect(struct test_link* link, struct stow_client_peer* peer)
 {
-    stow_protocol_endpoint.session_closed(&stow_protocol_endpoint, link->session_id);
-    test_close_client(link);
+    test_link_close(link);
     test_release_held();
     test_settle();
     stow_client_peer_unref(peer);
@@ -233,7 +232,7 @@ void test_release_held(void)
     while (k_msgq_get(&test_held, &held, K_NO_WAIT) == 0)
     {
         struct net_buf* buf = held.buf;
-        held.link->client->endpoint.receive(&held.link->client->endpoint, held.link->session_id, buf);
+        stow_connection_receive(&held.link->client_end, buf);
         net_buf_unref(buf);
     }
 }

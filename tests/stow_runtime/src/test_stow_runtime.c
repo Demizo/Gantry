@@ -7,8 +7,8 @@
 #include <gantry/error.h>
 #include <gantry/event.h>
 #include <gantry/memory.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_runtime.h>
-#include <gantry/stow/stow_transport.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net_buf.h>
 #include <zephyr/sys/atomic.h>
@@ -25,9 +25,9 @@
 /** Work with this argument blocks the thread until @ref open_gate */
 #define GATE UINT32_MAX
 
-#define SESSION_A 1
-#define SESSION_B 2
-#define SESSION_C 3
+#define SESSION_A (&connections[0])
+#define SESSION_B (&connections[1])
+#define SESSION_C (&connections[2])
 
 enum call_kind
 {
@@ -44,7 +44,7 @@ struct call
 {
     enum call_kind kind;
     struct stow_session* session;
-    uint32_t id;
+    struct stow_connection* connection;
     uint32_t value;
 };
 
@@ -55,7 +55,6 @@ struct test_session
 
 K_MSGQ_DEFINE(calls, sizeof(struct call), 32, sizeof(void*));
 K_SEM_DEFINE(gate, 0, 1);
-NET_BUF_POOL_DEFINE(send_pool, TEST_BUF_COUNT, TEST_BUF_SIZE, 0, NULL);
 NET_BUF_POOL_DEFINE(message_pool, TEST_BUF_COUNT, TEST_BUF_SIZE, 0, NULL);
 
 static int accept_result;
@@ -65,7 +64,7 @@ static k_timeout_t idle_wait;
 
 static void record(enum call_kind kind, struct stow_session* session, uint32_t value)
 {
-    struct call call = { .kind = kind, .session = session, .id = session->id, .value = value };
+    struct call call = { .kind = kind, .session = session, .connection = session->connection, .value = value };
     zassert_equal(k_msgq_put(&calls, &call, K_NO_WAIT), 0, "call log full");
 }
 
@@ -139,32 +138,19 @@ STOW_RUNTIME_DEFINE(recording, recording_role, recording_sessions, session, TEST
 STOW_RUNTIME_DEFINE(receiving, receiving_role, receiving_sessions, session, TEST_QUEUE_SIZE, 2048, TEST_PRIORITY);
 STOW_RUNTIME_DEFINE(late, receiving_role, late_sessions, session, TEST_QUEUE_SIZE, 2048, TEST_PRIORITY);
 
-static const struct stow_endpoint recording_endpoint = STOW_RUNTIME_ENDPOINT(recording);
-static const struct stow_endpoint other_endpoint = STOW_RUNTIME_ENDPOINT(recording);
-static const struct stow_endpoint receiving_endpoint = STOW_RUNTIME_ENDPOINT(receiving);
-static const struct stow_endpoint late_endpoint = STOW_RUNTIME_ENDPOINT(late);
-
-static int refuse_send(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf)
-{
-    ARG_UNUSED(transport);
-    ARG_UNUSED(session_id);
-    ARG_UNUSED(buf);
-    return -ENOTSUP;
-}
-
-static struct stow_transport transport = {
-    .send = refuse_send,
-    .pool = &send_pool,
-};
+static struct stow_connection connections[3];
 
 static void open_gate(void) { k_sem_give(&gate); }
 
-static int open_on(const struct stow_endpoint* on, uint32_t session_id)
+static int open_on(struct stow_runtime* on, struct stow_connection* connection)
 {
-    return on->session_opened(on, session_id, 0, &transport);
+    return stow_runtime_open(on, connection, NULL);
 }
 
-static void close_on(const struct stow_endpoint* on, uint32_t session_id) { on->session_closed(on, session_id); }
+static void close_on(struct stow_runtime* on, struct stow_connection* connection)
+{
+    stow_runtime_close(on, connection);
+}
 
 static struct net_buf* message(uint8_t first)
 {
@@ -174,16 +160,16 @@ static struct net_buf* message(uint8_t first)
     return buf;
 }
 
-static void deliver_message(const struct stow_endpoint* on, uint32_t session_id, uint8_t first)
+static void deliver_message(struct stow_runtime* on, struct stow_connection* connection, uint8_t first)
 {
     struct net_buf* buf = message(first);
-    on->receive(on, session_id, buf);
+    stow_runtime_receive(on, connection, buf);
     net_buf_unref(buf);
 }
 
-static int post(uint32_t session_id, uint32_t arg)
+static int post(struct stow_connection* connection, uint32_t arg)
 {
-    return stow_runtime_post(&recording, &recording_endpoint, session_id, arg, NULL);
+    return stow_runtime_post(&recording, connection, arg, NULL);
 }
 
 static struct call next_call(void)
@@ -193,39 +179,39 @@ static struct call next_call(void)
     return call;
 }
 
-static struct call expect_call(enum call_kind kind, uint32_t session_id)
+static struct call expect_call(enum call_kind kind, struct stow_connection* connection)
 {
     struct call call = next_call();
     zassert_equal(call.kind, kind, "call %d instead of %d", call.kind, kind);
-    zassert_equal(call.id, session_id, "call for session %u instead of %u", call.id, session_id);
+    zassert_equal_ptr(call.connection, connection, "call for another connection");
     return call;
 }
 
 static void expect_no_call(void)
 {
     struct call call = { 0 };
-    zassert_not_equal(k_msgq_get(&calls, &call, K_NO_WAIT), 0, "unexpected call %d for session %u", call.kind, call.id);
+    zassert_not_equal(k_msgq_get(&calls, &call, K_NO_WAIT), 0, "unexpected call %d", call.kind);
 }
 
 /**
  * @brief Open a session and let it be opened
  */
-static struct stow_session* open_session(uint32_t session_id)
+static struct stow_session* open_session(struct stow_connection* connection)
 {
-    zassert_equal(open_on(&recording_endpoint, session_id), 0);
+    zassert_equal(open_on(&recording, connection), 0);
     test_settle();
-    expect_call(CALL_ACCEPT, session_id);
-    return expect_call(CALL_OPENED, session_id).session;
+    expect_call(CALL_ACCEPT, connection);
+    return expect_call(CALL_OPENED, connection).session;
 }
 
 /**
  * @brief Block the thread inside work for an open session
  */
-static void block_thread(uint32_t session_id)
+static void block_thread(struct stow_connection* connection)
 {
-    zassert_equal(post(session_id, GATE), 0);
+    zassert_equal(post(connection, GATE), 0);
     test_settle();
-    expect_call(CALL_WORK, session_id);
+    expect_call(CALL_WORK, connection);
 }
 
 static size_t free_buffers(struct net_buf_pool* pool)
@@ -257,20 +243,19 @@ static void after_each(void* fixture)
 {
     ARG_UNUSED(fixture);
     idle_wait = K_FOREVER;
-    for (uint32_t session_id = SESSION_A; session_id <= SESSION_C; session_id++)
+    for (size_t i = 0; i < ARRAY_SIZE(connections); i++)
     {
-        close_on(&recording_endpoint, session_id);
-        close_on(&other_endpoint, session_id);
-        close_on(&receiving_endpoint, session_id);
-        close_on(&late_endpoint, session_id);
+        close_on(&recording, &connections[i]);
+        close_on(&receiving, &connections[i]);
+        close_on(&late, &connections[i]);
     }
     test_settle();
     k_msgq_purge(&calls);
     zassert_equal(free_buffers(&message_pool), TEST_BUF_COUNT, "a message leaked");
-    zassert_equal(open_on(&recording_endpoint, SESSION_A), 0, "a slot stayed taken");
-    zassert_equal(open_on(&recording_endpoint, SESSION_B), 0, "a slot stayed taken");
-    close_on(&recording_endpoint, SESSION_A);
-    close_on(&recording_endpoint, SESSION_B);
+    zassert_equal(open_on(&recording, SESSION_A), 0, "a slot stayed taken");
+    zassert_equal(open_on(&recording, SESSION_B), 0, "a slot stayed taken");
+    close_on(&recording, SESSION_A);
+    close_on(&recording, SESSION_B);
     test_settle();
     k_msgq_purge(&calls);
 }
@@ -281,8 +266,8 @@ ZTEST(stow_runtime, test_starting_twice_is_refused) { zassert_equal(stow_runtime
 
 ZTEST(stow_runtime, test_a_session_opened_before_start_opens_once_started)
 {
-    zassert_equal(late_endpoint.session_opened(&late_endpoint, SESSION_A, 0, &transport), 0);
-    deliver_message(&late_endpoint, SESSION_A, 6);
+    zassert_equal(open_on(&late, SESSION_A), 0);
+    deliver_message(&late, SESSION_A, 6);
 
     zassert_equal(stow_runtime_start(&late), 0);
     test_settle();
@@ -291,23 +276,19 @@ ZTEST(stow_runtime, test_a_session_opened_before_start_opens_once_started)
     expect_no_call();
 }
 
-ZTEST(stow_runtime, test_an_open_is_refused_for_a_bad_transport_a_duplicate_or_a_full_table)
+ZTEST(stow_runtime, test_an_open_is_refused_for_a_duplicate_or_a_full_table)
 {
-    struct stow_transport unusable = transport;
-    unusable.send = NULL;
-    zassert_equal(recording_endpoint.session_opened(&recording_endpoint, SESSION_A, 0, &unusable), -EINVAL);
-
-    zassert_equal(open_on(&recording_endpoint, SESSION_A), 0);
-    zassert_equal(open_on(&recording_endpoint, SESSION_A), -EALREADY);
-    zassert_equal(open_on(&other_endpoint, SESSION_A), 0, "a session ID is unique only within its endpoint");
-    zassert_equal(open_on(&recording_endpoint, SESSION_B), -ENOMEM);
+    zassert_equal(open_on(&recording, SESSION_A), 0);
+    zassert_equal(open_on(&recording, SESSION_A), -EALREADY);
+    zassert_equal(open_on(&recording, SESSION_B), 0);
+    zassert_equal(open_on(&recording, SESSION_C), -ENOMEM);
 }
 
 ZTEST(stow_runtime, test_accept_can_refuse_an_open)
 {
     accept_result = -EPERM;
-    zassert_equal(open_on(&recording_endpoint, SESSION_A), -EPERM);
-    deliver_message(&recording_endpoint, SESSION_A, 1);
+    zassert_equal(open_on(&recording, SESSION_A), -EPERM);
+    deliver_message(&recording, SESSION_A, 1);
     test_settle();
     expect_call(CALL_ACCEPT, SESSION_A);
     expect_no_call();
@@ -319,11 +300,11 @@ ZTEST(stow_runtime, test_accept_can_refuse_an_open)
 
 ZTEST(stow_runtime, test_opened_comes_before_anything_for_the_session)
 {
-    zassert_equal(open_on(&recording_endpoint, SESSION_A), 0);
-    deliver_message(&recording_endpoint, SESSION_A, 7);
+    zassert_equal(open_on(&recording, SESSION_A), 0);
+    deliver_message(&recording, SESSION_A, 7);
     zassert_equal(post(SESSION_A, 8), 0);
-    zassert_equal(receiving_endpoint.session_opened(&receiving_endpoint, SESSION_A, 0, &transport), 0);
-    deliver_message(&receiving_endpoint, SESSION_A, 9);
+    zassert_equal(open_on(&receiving, SESSION_A), 0);
+    deliver_message(&receiving, SESSION_A, 9);
     test_settle();
 
     expect_call(CALL_ACCEPT, SESSION_A);
@@ -340,8 +321,8 @@ ZTEST(stow_runtime, test_a_session_opened_while_the_queue_drains_is_opened_befor
     open_session(SESSION_A);
     block_thread(SESSION_A);
 
-    zassert_equal(open_on(&recording_endpoint, SESSION_B), 0);
-    deliver_message(&recording_endpoint, SESSION_B, 5);
+    zassert_equal(open_on(&recording, SESSION_B), 0);
+    deliver_message(&recording, SESSION_B, 5);
     expect_call(CALL_ACCEPT, SESSION_B);
     open_gate();
     test_settle();
@@ -354,7 +335,7 @@ ZTEST(stow_runtime, test_a_session_opened_while_the_queue_drains_is_opened_befor
 ZTEST(stow_runtime, test_closed_is_called_only_for_an_opened_session)
 {
     open_session(SESSION_A);
-    close_on(&recording_endpoint, SESSION_A);
+    close_on(&recording, SESSION_A);
     test_settle();
     expect_call(CALL_CLOSED, SESSION_A);
     expect_call(CALL_FREED, SESSION_A);
@@ -363,9 +344,9 @@ ZTEST(stow_runtime, test_closed_is_called_only_for_an_opened_session)
 
 ZTEST(stow_runtime, test_a_session_closed_before_it_opened_gets_neither_call)
 {
-    zassert_equal(open_on(&recording_endpoint, SESSION_A), 0);
-    deliver_message(&recording_endpoint, SESSION_A, 1);
-    close_on(&recording_endpoint, SESSION_A);
+    zassert_equal(open_on(&recording, SESSION_A), 0);
+    deliver_message(&recording, SESSION_A, 1);
+    close_on(&recording, SESSION_A);
     test_settle();
 
     expect_call(CALL_ACCEPT, SESSION_A);
@@ -381,8 +362,8 @@ ZTEST(stow_runtime, test_open_and_close_survive_a_full_queue)
     {
     }
 
-    close_on(&recording_endpoint, SESSION_A);
-    zassert_equal(open_on(&recording_endpoint, SESSION_B), 0);
+    close_on(&recording, SESSION_A);
+    zassert_equal(open_on(&recording, SESSION_B), 0);
     expect_call(CALL_ACCEPT, SESSION_B);
     open_gate();
     test_settle();
@@ -400,15 +381,15 @@ ZTEST(stow_runtime, test_entries_for_an_earlier_session_in_the_slot_are_dropped)
     block_thread(SESSION_B);
     zassert_equal(post(SESSION_B, GATE), 0);
     zassert_equal(post(SESSION_A, 1), 0);
-    deliver_message(&recording_endpoint, SESSION_A, 2);
-    close_on(&recording_endpoint, SESSION_A);
+    deliver_message(&recording, SESSION_A, 2);
+    close_on(&recording, SESSION_A);
     open_gate();
     test_settle();
     expect_call(CALL_CLOSED, SESSION_A);
     expect_call(CALL_FREED, SESSION_A);
     expect_call(CALL_WORK, SESSION_B);
 
-    zassert_equal(open_on(&recording_endpoint, SESSION_A), 0);
+    zassert_equal(open_on(&recording, SESSION_A), 0);
     expect_call(CALL_ACCEPT, SESSION_A);
     open_gate();
     test_settle();
@@ -419,16 +400,16 @@ ZTEST(stow_runtime, test_entries_for_an_earlier_session_in_the_slot_are_dropped)
 
 ZTEST(stow_runtime, test_post_refuses_a_closed_session_and_a_full_queue_and_releases_the_buffer)
 {
-    zassert_equal(stow_runtime_post(&recording, &recording_endpoint, SESSION_A, 0, message(1)), -ENOTCONN);
+    zassert_equal(stow_runtime_post(&recording, SESSION_A, 0, message(1)), -ENOTCONN);
     zassert_equal(free_buffers(&message_pool), TEST_BUF_COUNT);
 
     open_session(SESSION_A);
     block_thread(SESSION_A);
     for (int i = 0; i < TEST_QUEUE_SIZE; i++)
     {
-        zassert_equal(stow_runtime_post(&recording, &recording_endpoint, SESSION_A, 0, message(i)), 0);
+        zassert_equal(stow_runtime_post(&recording, SESSION_A, 0, message(i)), 0);
     }
-    zassert_equal(stow_runtime_post(&recording, &recording_endpoint, SESSION_A, 0, message(TEST_QUEUE_SIZE)), -ENOBUFS);
+    zassert_equal(stow_runtime_post(&recording, SESSION_A, 0, message(TEST_QUEUE_SIZE)), -ENOBUFS);
     zassert_equal(free_buffers(&message_pool), TEST_BUF_COUNT - TEST_QUEUE_SIZE);
     open_gate();
     test_settle();
@@ -444,7 +425,7 @@ ZTEST(stow_runtime, test_broadcast_reaches_each_opened_session_once)
 {
     open_session(SESSION_A);
     open_session(SESSION_B);
-    close_on(&recording_endpoint, SESSION_B);
+    close_on(&recording, SESSION_B);
 
     event_t* event = EVENT_ALLOC(&test_event, 0);
     zassert_not_null(event);
@@ -478,16 +459,16 @@ ZTEST(stow_runtime, test_a_reference_keeps_the_slot_until_freed)
     struct stow_session* session = open_session(SESSION_A);
     stow_session_ref(session);
     open_session(SESSION_B);
-    close_on(&recording_endpoint, SESSION_A);
+    close_on(&recording, SESSION_A);
     test_settle();
     expect_call(CALL_CLOSED, SESSION_A);
     expect_no_call();
 
-    zassert_equal(open_on(&recording_endpoint, SESSION_C), -ENOMEM, "a referenced slot was reused");
+    zassert_equal(open_on(&recording, SESSION_C), -ENOMEM, "a referenced slot was reused");
     stow_session_unref(session);
     expect_call(CALL_FREED, SESSION_A);
     expect_no_call();
-    zassert_equal(open_on(&recording_endpoint, SESSION_C), 0);
+    zassert_equal(open_on(&recording, SESSION_C), 0);
 }
 
 ZTEST(stow_runtime, test_idle_wakes_the_thread)

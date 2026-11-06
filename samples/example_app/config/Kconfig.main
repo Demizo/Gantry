@@ -1,3 +1,7 @@
 config MAIN_LOG_LEVEL
     int "Main log level"
     default 3
+
+config MAX_STOW_MESSAGE_SIZE
+    int "Maximum Stow message size (bytes)"
+    default 1024

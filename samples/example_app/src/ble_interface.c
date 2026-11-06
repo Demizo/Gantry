@@ -14,6 +14,7 @@
 
 #include "ble_interface.h"
 
+#include <gantry/cobs_framer.h>
 #include <gantry/error.h>
 #include <gantry/module.h>
 #include <gantry/ownership.h>
@@ -29,7 +30,6 @@
 
 #include "gantry/event.h"
 #include "msg_event.h"
-#include "session_manager.h"
 #include "zephyr/sys/clock.h"
 
 /**
@@ -41,10 +41,14 @@ LOG_MODULE_REGISTER(ble_interface, CONFIG_BLE_INTERFACE_LOG_LEVEL);
 //* Local Definitions
 //**********************************************************
 
+#define MESSAGE_BUF_COUNT 5U
+#define FRAME_BUF_COUNT 4U
+
 //**********************************************************
 //* Static Function Declarations
 //**********************************************************
 
+static int queue_frame(struct net_buf* frame, void* user_data);
 static void on_connected(struct bt_conn* conn, uint8_t err);
 static void on_disconnected(struct bt_conn* conn, uint8_t reason);
 static ssize_t nus_rx_write(
@@ -71,6 +75,12 @@ GANTRY_MODULE_DEFINE(
 // Pool for received data
 NET_BUF_POOL_DEFINE(ble_rx_pool, CONFIG_BLE_INTERFACE_RX_POOL_COUNT, CONFIG_BLE_INTERFACE_RX_POOL_BUF_SIZE, 0, NULL);
 
+NET_BUF_POOL_DEFINE(ble_message_pool, MESSAGE_BUF_COUNT, CONFIG_MAX_STOW_MESSAGE_SIZE, 0, NULL);
+NET_BUF_POOL_DEFINE(ble_frame_pool, FRAME_BUF_COUNT, COBS_ENCODE_MAX_SIZE(CONFIG_MAX_STOW_MESSAGE_SIZE), 0, NULL);
+
+// Raw COBS transport carrying the Stow connection over BLE, open while a central is connected
+static struct stow_cobs_transport ble_link;
+
 // The current BLE connection
 static struct bt_conn* current_conn;
 
@@ -93,6 +103,23 @@ BT_GATT_SERVICE_DEFINE(
 //* Static Function Definitions
 //**********************************************************
 
+/**
+ * @brief Queue an encoded frame for the interface thread to send
+ *
+ * @details Matches @ref stow_cobs_write_t.
+ *
+ * @param frame Encoded frame
+ * @param user_data Unused
+ *
+ * @return SUCCESS when the frame was queued
+ * @return -ENOBUFS when the queue is full
+ */
+static int queue_frame(struct net_buf* frame, void* user_data)
+{
+    ARG_UNUSED(user_data);
+    return (k_msgq_put(&ble_tx_queue, (const void*)&frame, K_NO_WAIT) == 0) ? SUCCESS : -ENOBUFS;
+}
+
 static void on_connected(struct bt_conn* conn, uint8_t err)
 {
     if (err != 0)
@@ -103,12 +130,20 @@ static void on_connected(struct bt_conn* conn, uint8_t err)
     uint32_t key = irq_lock();
     current_conn = ref;
     irq_unlock(key);
+
+    int ret = stow_cobs_transport_open(&ble_link, STOW_ROLE_SESSION);
+    if (ret != SUCCESS)
+    {
+        LOG_ERR("Failed to open the BLE connection: %d", ret);
+    }
 }
 
 static void on_disconnected(struct bt_conn* conn, uint8_t reason)
 {
     ARG_UNUSED(conn);
     ARG_UNUSED(reason);
+    stow_cobs_transport_close(&ble_link);
+
     uint32_t key = irq_lock();
     struct bt_conn* old = current_conn;
     current_conn = NULL;
@@ -227,7 +262,18 @@ static int ble_notify(struct bt_conn* conn, const uint8_t* data, uint16_t len)
     return SUCCESS;
 }
 
-static void ble_interface_init(void) { LOG_INF("BLE interface initialized"); }
+static void ble_interface_init(void)
+{
+    const struct stow_cobs_transport_config config = {
+        .message_pool = &ble_message_pool,
+        .frame_pool = &ble_frame_pool,
+        .write = queue_frame,
+    };
+    int ret = stow_cobs_transport_init(&ble_link, &config);
+    ASSERT(ret == SUCCESS, "Failed to initialize the BLE transport");
+
+    LOG_INF("BLE interface initialized");
+}
 
 static void ble_interface_thread(void* arg1, void* arg2, void* arg3)
 {

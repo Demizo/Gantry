@@ -8,7 +8,6 @@
 
 #include "test_common.h"
 
-#define LINK_SESSION 71
 #define LINK_MESSAGE_SIZE 240
 
 NET_BUF_POOL_DEFINE(link_message_pool, 8, LINK_MESSAGE_SIZE, 0, NULL);
@@ -37,9 +36,6 @@ static void* setup(void)
 {
     test_reset();
     struct stow_cobs_transport_config config = {
-        .server = &stow_protocol_endpoint,
-        .session_id = LINK_SESSION,
-        .roles = STOW_ROLE_GUEST,
         .message_pool = &link_message_pool,
         .frame_pool = &link_frame_pool,
         .write = write_frame,
@@ -81,29 +77,16 @@ static void expect_frame(const uint8_t* expected, size_t len)
     net_buf_unref(frame);
 }
 
-ZTEST(stow_cobs_transport, test_a_link_without_the_client_needs_a_server)
-{
-    struct stow_cobs_transport unused;
-    struct stow_cobs_transport_config config = {
-        .server = NULL,
-        .session_id = LINK_SESSION,
-        .message_pool = &link_message_pool,
-        .frame_pool = &link_frame_pool,
-        .write = write_frame,
-    };
-    zassert_equal(stow_cobs_transport_init(&unused, &config), -EINVAL);
-}
-
 ZTEST(stow_cobs_transport, test_frame_round_trip)
 {
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     zassert_equal(stow_cobs_transport_feed(&link, request_frame, sizeof(request_frame)), 0);
     expect_frame(response_frame, sizeof(response_frame));
 }
 
 ZTEST(stow_cobs_transport, test_frame_split_across_feeds)
 {
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     for (size_t i = 0; i < sizeof(request_frame); i++)
     {
         zassert_equal(stow_cobs_transport_feed(&link, &request_frame[i], 1), 0);
@@ -120,7 +103,7 @@ static void expect_no_frame(const char* why)
 
 ZTEST(stow_cobs_transport, test_refused_write_drops_the_response)
 {
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     atomic_set(&g_refuse_writes, 1);
 
     zassert_equal(stow_cobs_transport_feed(&link, request_frame, sizeof(request_frame)), 0);
@@ -135,7 +118,7 @@ ZTEST(stow_cobs_transport, test_refused_write_drops_the_response)
 
 ZTEST(stow_cobs_transport, test_full_frame_pool_drops_the_response)
 {
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
 
     struct net_buf* hoard[4];
     size_t hoarded = 0;
@@ -158,19 +141,19 @@ ZTEST(stow_cobs_transport, test_full_frame_pool_drops_the_response)
 
 ZTEST(stow_cobs_transport, test_reopen_discards_partial_frame)
 {
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     zassert_equal(stow_cobs_transport_feed(&link, request_frame, 2), 0);
     stow_cobs_transport_close(&link);
     test_sync();
 
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     zassert_equal(stow_cobs_transport_feed(&link, request_frame, sizeof(request_frame)), 0);
     expect_frame(response_frame, sizeof(response_frame));
 }
 
 ZTEST(stow_cobs_transport, test_closed_link_writes_nothing)
 {
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     stow_cobs_transport_close(&link);
     test_sync();
 
@@ -201,7 +184,7 @@ ZTEST(stow_cobs_transport, test_oversized_frame_is_dropped_and_the_next_frame_de
     memcpy(&stream[len], request_frame, sizeof(request_frame));
     len += sizeof(request_frame);
 
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     zassert_equal(stow_cobs_transport_feed(&link, stream, len), 0);
     expect_frame(response_frame, sizeof(response_frame));
     expect_frame(response_frame, sizeof(response_frame));
@@ -215,7 +198,7 @@ ZTEST(stow_cobs_transport, test_oversized_frame_split_across_feeds_resyncs)
     uint8_t frame[LINK_MESSAGE_SIZE + 3U];
     size_t len = build_oversized_frame(frame);
 
-    zassert_equal(stow_cobs_transport_open(&link), 0);
+    zassert_equal(stow_cobs_transport_open(&link, STOW_ROLE_GUEST), 0);
     zassert_equal(stow_cobs_transport_feed(&link, frame, len - 1U), 0);
     zassert_equal(stow_cobs_transport_feed(&link, &frame[len - 1U], 1U), 0);
     zassert_equal(stow_cobs_transport_feed(&link, request_frame, sizeof(request_frame)), 0);

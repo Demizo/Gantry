@@ -34,6 +34,7 @@
 #include <zephyr/sys/atomic.h>
 
 #include "gantry/stow/types/stow_types.h"
+#include "stow_connection_internal.h"
 #include "zephyr/toolchain.h"
 
 /**
@@ -55,6 +56,7 @@ LOG_MODULE_REGISTER(stow_protocol, CONFIG_STOW_PROTOCOL_LOG_LEVEL);
 struct protocol_session
 {
     struct stow_session base;                    /**< The runtime's session */
+    stow_role_t roles;                           /**< Roles the peer holds, granted when the connection opened */
     ATOMIC_DEFINE(subscriptions, STOW_ID_COUNT); /**< Bitfield of item subscriptions */
 };
 
@@ -89,8 +91,9 @@ static int apply_unsubscribe(struct protocol_session* session, const struct stow
 static void reply_error(struct stow_msg_writer* writer, uint8_t tag, int err, uint32_t item, uint32_t index);
 static int resolve_item(const struct stow_msg_items* items, struct stow_msg_entry* entry);
 
+static void open_session(struct stow_session* base);
 #ifdef CONFIG_STOW_PROTOCOL_RESPONSE_CHECK
-static void check_responses_fit(struct stow_session* base);
+static void check_responses_fit(struct protocol_session* session);
 #endif
 static void close_session(struct stow_session* base);
 static void change_roles(struct stow_session* base, uint32_t roles, struct net_buf* buf);
@@ -132,9 +135,7 @@ static const struct stow_msg_items server_items = { .resolve = resolve_item };
  * @brief What the server does with its sessions
  */
 static const struct stow_runtime_role server_role = {
-#ifdef CONFIG_STOW_PROTOCOL_RESPONSE_CHECK
-    .opened = check_responses_fit,
-#endif
+    .opened = open_session,
     .closed = close_session,
     .receive = handle_message,
     .work = change_roles,
@@ -145,8 +146,8 @@ static const struct stow_runtime_role server_role = {
  * @brief The server's session runtime instance and thread
  */
 STOW_RUNTIME_DEFINE(
-    stow_protocol, server_role, sessions, base, CONFIG_STOW_PROTOCOL_QUEUE_SIZE, CONFIG_STOW_PROTOCOL_THREAD_STACK_SIZE,
-    CONFIG_STOW_PROTOCOL_THREAD_PRIORITY);
+    stow_protocol_runtime, server_role, sessions, base, CONFIG_STOW_PROTOCOL_QUEUE_SIZE,
+    CONFIG_STOW_PROTOCOL_THREAD_STACK_SIZE, CONFIG_STOW_PROTOCOL_THREAD_PRIORITY);
 
 /**
  * @brief Start the server at boot
@@ -166,41 +167,29 @@ SYS_INIT(start_server, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
 static void handle_message(struct stow_session* base, const struct net_buf* rx)
 {
     struct stow_outgoing out;
-    int ret = stow_outgoing_begin(&out, base->transport, base->id, 0U);
+    int ret = stow_outgoing_begin(&out, base->connection, 0U);
     if (ret != SUCCESS)
     {
-        LOG_ERR("No response buffer for session %u (%d)", base->id, ret);
+        LOG_ERR("No response buffer (%d)", ret);
         return;
     }
     answer(CONTAINER_OF(base, struct protocol_session, base), rx, &out.writer);
     ret = stow_outgoing_send(&out);
     if (ret != SUCCESS)
     {
-        LOG_WRN("Dropped the response to session %u (%d)", base->id, ret);
+        LOG_WRN("Dropped a response (%d)", ret);
     }
 }
 
 /**
- * @brief Write the response or Error that a received message earns
+ * @brief Write the response or Error that a request earns
  *
- * @details A message that is not a request earns an Error that carries its tag, if it has one.
- *
- * @param session Session the message arrived on
- * @param rx The message
+ * @param session Session the request arrived on
+ * @param rx The request
  * @param writer Writer of the answer
  */
 static void answer(struct protocol_session* session, const struct net_buf* rx, struct stow_msg_writer* writer)
 {
-    uint32_t code = STOW_MSG_ABSENT;
-    uint8_t tag = STOW_TAG_NONE;
-    (void)stow_msg_peek(rx->data, rx->len, &code, &tag);
-    if (code != STOW_MSG_ABSENT && !stow_msg_is_request(code))
-    {
-        LOG_WRN("Message %u for session %u is not a request", code, session->base.id);
-        reply_error(writer, tag, (tag == STOW_TAG_NONE) ? -EBADMSG : -EPROTO, STOW_MSG_ABSENT, STOW_MSG_ABSENT);
-        return;
-    }
-
     struct stow_msg_reader reader;
     struct stow_msg req;
     int ret = stow_msg_read(&reader, rx->data, rx->len, &server_items, &req);
@@ -210,7 +199,7 @@ static void answer(struct protocol_session* session, const struct net_buf* rx, s
     }
     else
     {
-        LOG_WRN("Request decode failed for session %u (%d)", session->base.id, ret);
+        LOG_WRN("Request decode failed (%d)", ret);
         reply_error(writer, req.tag, ret, req.error.item, STOW_MSG_ABSENT);
     }
 }
@@ -280,7 +269,7 @@ static int write_hello(struct protocol_session* session, struct stow_msg_writer*
         .tag = tag,
         .hello = {
             .stow_hash = { .value = (const uint8_t*)text, .len = strlen(text) },
-            .roles = session->base.roles,
+            .roles = session->roles,
             .role_names = g_stow_role_names,
             .role_count = STOW_ROLE_COUNT,
         },
@@ -378,7 +367,7 @@ static void handle_get(
 static int put_value(struct protocol_session* session, struct stow_msg_writer* writer, uint16_t id)
 {
     data_value_t value = { 0 };
-    int ret = STOW_GET_EXTERNAL(session->base.roles, (enum stow_item_id)id, &value);
+    int ret = STOW_GET_EXTERNAL(session->roles, (enum stow_item_id)id, &value);
     if (ret != SUCCESS)
     {
         return ret;
@@ -424,7 +413,7 @@ static void apply_entries(
 
 static int apply_set(struct protocol_session* session, const struct stow_msg_entry* entry)
 {
-    return STOW_SET_EXTERNAL(session->base.roles, (enum stow_item_id)entry->local, entry->value);
+    return STOW_SET_EXTERNAL(session->roles, (enum stow_item_id)entry->local, entry->value);
 }
 
 /**
@@ -445,14 +434,14 @@ static int apply_subscribe(struct protocol_session* session, const struct stow_m
         return SUCCESS;
     }
 
-    if (!stow_can_read(session->base.roles, id))
+    if (!stow_can_read(session->roles, id))
     {
         return -EACCES;
     }
 
     if (item_subscription_counts[id] == 0)
     {
-        int ret = stow_subscribe_external(session->base.roles, id, &stow_protocol_subscription);
+        int ret = stow_subscribe_external(session->roles, id, &stow_protocol_subscription);
         if (ret != SUCCESS)
         {
             return ret;
@@ -496,21 +485,34 @@ static int resolve_item(const struct stow_msg_items* items, struct stow_msg_entr
     return SUCCESS;
 }
 
+/**
+ * @brief Take the roles the connection granted, before anything else for the session is handled
+ *
+ * @param base The session
+ */
+static void open_session(struct stow_session* base)
+{
+    struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
+    session->roles = (stow_role_t)POINTER_TO_UINT(base->context);
+#ifdef CONFIG_STOW_PROTOCOL_RESPONSE_CHECK
+    check_responses_fit(session);
+#endif
+}
+
 #ifdef CONFIG_STOW_PROTOCOL_RESPONSE_CHECK
 /**
  * @brief Assert that the Hello Response and every item's description fit a session's transport
  *
  * @details Writes into an outgoing message that is dropped, and skips the check when no buffer is free.
  *
- * @param base Session whose transport is checked
+ * @param session Session whose transport is checked
  */
-static void check_responses_fit(struct stow_session* base)
+static void check_responses_fit(struct protocol_session* session)
 {
-    struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
     struct stow_outgoing out;
-    if (stow_outgoing_begin(&out, base->transport, base->id, 0U) != SUCCESS)
+    if (stow_outgoing_begin(&out, session->base.connection, 0U) != SUCCESS)
     {
-        LOG_WRN("Skipped the response check for session %u, no buffer free", base->id);
+        LOG_WRN("Skipped the response check, no buffer free");
         return;
     }
 
@@ -548,7 +550,7 @@ static void change_roles(struct stow_session* base, uint32_t roles, struct net_b
 {
     ARG_UNUSED(buf);
     struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
-    base->roles = (stow_role_t)roles;
+    session->roles = (stow_role_t)roles;
 
     for (size_t id = 0; id < STOW_ID_COUNT; id++)
     {
@@ -556,7 +558,7 @@ static void change_roles(struct stow_session* base, uint32_t roles, struct net_b
         {
             continue;
         }
-        if (!stow_can_read(base->roles, (enum stow_item_id)id))
+        if (!stow_can_read(session->roles, (enum stow_item_id)id))
         {
             remove_subscription(session, (enum stow_item_id)id);
         }
@@ -580,7 +582,7 @@ static void handle_update(struct stow_session* base, event_t* event)
         return;
     }
 
-    if (!stow_can_read(base->roles, id))
+    if (!stow_can_read(session->roles, id))
     {
         // Auto-revoke defensively in case the role handler missed it.
         remove_subscription(session, id);
@@ -593,7 +595,7 @@ static void handle_update(struct stow_session* base, event_t* event)
 static void emit_update(struct protocol_session* session, enum stow_item_id id, data_value_t value)
 {
     struct stow_outgoing out;
-    int ret = stow_outgoing_begin(&out, session->base.transport, session->base.id, 0U);
+    int ret = stow_outgoing_begin(&out, session->base.connection, 0U);
     if (ret == SUCCESS)
     {
         (void)stow_msg_write(
@@ -604,7 +606,7 @@ static void emit_update(struct protocol_session* session, enum stow_item_id id, 
     }
     if (ret != SUCCESS)
     {
-        LOG_WRN("Dropped Update for item %u to session %u (%d)", (uint32_t)id, session->base.id, ret);
+        LOG_WRN("Dropped Update for item %u (%d)", (uint32_t)id, ret);
     }
 }
 
@@ -628,29 +630,27 @@ static void remove_subscription(struct protocol_session* session, enum stow_item
 static void on_stow_update(event_t* event)
 {
     EVENT_REF(event);
-    if (stow_runtime_broadcast(&stow_protocol, event) != SUCCESS)
+    if (stow_runtime_broadcast(&stow_protocol_runtime, event) != SUCCESS)
     {
         LOG_WRN("Event dropped, queue full");
     }
 }
 
-static int start_server(void) { return stow_runtime_start(&stow_protocol); }
+static int start_server(void) { return stow_runtime_start(&stow_protocol_runtime); }
 
 //**********************************************************
 //* Public Function Definitions
 //**********************************************************
 
-int stow_protocol_session_set_roles(uint32_t session_id, stow_role_t roles)
+int stow_protocol_set_roles(struct stow_connection* connection, stow_role_t roles)
 {
     /* The resource checker takes only an identifier for a released argument */
     struct net_buf* no_buffer = NULL;
-    int ret = stow_runtime_post(&stow_protocol, &stow_protocol_endpoint, session_id, roles, no_buffer);
+    int ret = stow_runtime_post(&stow_protocol_runtime, connection, roles, no_buffer);
     if (ret == -ENOTCONN)
     {
-        LOG_WRN("session_set_roles for unknown session %u", session_id);
+        LOG_WRN("Roles set for a connection with no server session");
         return SUCCESS;
     }
     return ret;
 }
-
-const struct stow_endpoint stow_protocol_endpoint = STOW_RUNTIME_ENDPOINT(stow_protocol);

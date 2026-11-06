@@ -8,9 +8,9 @@
  * @file
  * @brief Stow's internal session runtime, which the Stow server and client are instances of
  *
- * @details An instance owns a table of sessions, a thread and a queue, and is reached by transports through its
- * @ref stow_endpoint. Its role is a table of handlers the thread calls: a message arrived, a session opened or closed,
- * posted work is due, or a broadcast event must reach each session.
+ * @details An instance owns a table of sessions, a thread and a queue. A connection opens, closes and delivers to
+ * its session on an instance. The instance's role is a table of handlers the thread calls: a message arrived, a session
+ * opened or closed, posted work is due, or a broadcast event must reach each session.
  *
  * @author Demizo (demizodemazo@gmail.com)
  *
@@ -19,8 +19,6 @@
 #pragma once
 
 #include <gantry/event.h>
-#include <gantry/stow/stow_transport.h>
-#include <gantry/stow/types/stow_types.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -38,19 +36,18 @@
 //* Typedefs, Enums, and Structs
 //**********************************************************
 
+struct stow_connection;
 struct stow_runtime;
 
 /**
  * @brief A session, embedded in the role's per-session struct
  *
- * @details Roles read the first four fields and change only @ref stow_session.roles; the rest belong to the runtime.
+ * @details Roles read the first two fields; the rest belong to the runtime.
  */
 struct stow_session
 {
-    const struct stow_endpoint* endpoint; /**< Endpoint the session is on */
-    uint32_t id;                          /**< ID the transport gave the session */
-    stow_role_t roles;                    /**< Roles granted at open, which the role may change on its thread */
-    struct stow_transport* transport;     /**< Transport of the session, valid from opened until closed */
+    struct stow_connection* connection; /**< Connection the session is on */
+    const void* context;                /**< The server's granted roles, or the client; from stow_runtime_open */
     /** @cond INTERNAL_HIDDEN */
     struct stow_runtime* runtime;
     uint8_t state;
@@ -188,46 +185,8 @@ struct stow_runtime
 //* Definitions
 //**********************************************************
 
-/** @cond INTERNAL_HIDDEN */
-int z_stow_runtime_open(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id, stow_role_t roles,
-    struct stow_transport* transport);
-void z_stow_runtime_close(struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id);
-void z_stow_runtime_receive(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id, struct net_buf* buf);
-/** @endcond */
-
 /**
- * @brief Declare the endpoint functions of an instance, for a header that uses @ref STOW_RUNTIME_ENDPOINT
- *
- * @param _name Name of the instance
- */
-#define STOW_RUNTIME_ENDPOINT_DECLARE(_name)                                                         \
-    int z_stow_runtime_##_name##_opened(                                                             \
-        const struct stow_endpoint* endpoint, uint32_t session_id, stow_role_t roles,                \
-        struct stow_transport* transport);                                                           \
-    void z_stow_runtime_##_name##_closed(const struct stow_endpoint* endpoint, uint32_t session_id); \
-    void z_stow_runtime_##_name##_receive(                                                           \
-        const struct stow_endpoint* endpoint, uint32_t session_id, struct net_buf* buf)
-
-/**
- * @brief Initializer of a @ref stow_endpoint that opens sessions on an instance
- *
- * @details Opening a session fails with -EINVAL for a transport stow_transport_usable() rejects, -EALREADY when the
- * session is open, -ENOMEM when every session of the instance is open or still referenced, or the role's
- * @ref stow_runtime_role.accept error.
- *
- * @param _name Name of the instance
- */
-#define STOW_RUNTIME_ENDPOINT(_name)                       \
-    {                                                      \
-        .session_opened = z_stow_runtime_##_name##_opened, \
-        .session_closed = z_stow_runtime_##_name##_closed, \
-        .receive = z_stow_runtime_##_name##_receive,       \
-    }
-
-/**
- * @brief Define an instance, with its own thread, queue and endpoint functions
+ * @brief Define an instance, with its own thread and queue
  *
  * @param _name Name of the instance and its thread
  * @param _role The @ref stow_runtime_role
@@ -240,7 +199,7 @@ void z_stow_runtime_receive(
 #define STOW_RUNTIME_DEFINE(_name, _role, _sessions, _member, _queue_size, _stack_size, _priority)                   \
     static char __aligned(sizeof(void*)) _name##_queue_buffer[(_queue_size) * sizeof(struct stow_runtime_entry)];    \
     static K_THREAD_STACK_DEFINE(_name##_stack, _stack_size);                                                        \
-    static struct stow_runtime _name = {                                                                             \
+    struct stow_runtime _name = {                                                                                    \
         .role = &(_role),                                                                                            \
         .sessions = &(_sessions)[0]._member,                                                                         \
         .session_size = sizeof((_sessions)[0]),                                                                      \
@@ -252,27 +211,42 @@ void z_stow_runtime_receive(
         .stack_size = K_THREAD_STACK_SIZEOF(_name##_stack),                                                          \
         .priority = (_priority),                                                                                     \
         .name = #_name,                                                                                              \
-    };                                                                                                               \
-    STOW_RUNTIME_ENDPOINT_DECLARE(_name);                                                                            \
-    int z_stow_runtime_##_name##_opened(                                                                             \
-        const struct stow_endpoint* endpoint, uint32_t session_id, stow_role_t roles,                                \
-        struct stow_transport* transport)                                                                            \
-    {                                                                                                                \
-        return z_stow_runtime_open(&_name, endpoint, session_id, roles, transport);                                  \
-    }                                                                                                                \
-    void z_stow_runtime_##_name##_closed(const struct stow_endpoint* endpoint, uint32_t session_id)                  \
-    {                                                                                                                \
-        z_stow_runtime_close(&_name, endpoint, session_id);                                                          \
-    }                                                                                                                \
-    void z_stow_runtime_##_name##_receive(                                                                           \
-        const struct stow_endpoint* endpoint, uint32_t session_id, struct net_buf* buf)                              \
-    {                                                                                                                \
-        z_stow_runtime_receive(&_name, endpoint, session_id, buf);                                                   \
     }
 
 //**********************************************************
 //* Functions
 //**********************************************************
+
+/**
+ * @brief Open a connection's session on an instance
+ *
+ * @param runtime The instance
+ * @param connection The connection
+ * @param context What the session is opened with, for the role to read from @ref stow_session.context
+ *
+ * @return SUCCESS when the session is open
+ * @return -EALREADY when the connection has a session open on the instance
+ * @return -ENOMEM when every session of the instance is open or still referenced
+ * @return the role's @ref stow_runtime_role.accept error
+ */
+int stow_runtime_open(struct stow_runtime* runtime, struct stow_connection* connection, const void* context);
+
+/**
+ * @brief Close a connection's session on an instance, if one is open
+ *
+ * @param runtime The instance
+ * @param connection The connection
+ */
+void stow_runtime_close(struct stow_runtime* runtime, struct stow_connection* connection);
+
+/**
+ * @brief Queue a message for a connection's session, or drop it when none is open
+ *
+ * @param runtime The instance
+ * @param connection The connection
+ * @param buf The message; the caller keeps its reference
+ */
+void stow_runtime_receive(struct stow_runtime* runtime, struct stow_connection* connection, struct net_buf* buf);
 
 /**
  * @brief Start an instance's thread
@@ -292,19 +266,17 @@ int stow_runtime_start(struct stow_runtime* runtime);
  * @details Work for a session that closes first is released without reaching the role.
  *
  * @param runtime The instance
- * @param endpoint Endpoint the session is on
- * @param session_id ID of the session
+ * @param connection Connection whose session the work is for
  * @param arg Passed to the role
  * @param buf Lent to the role, or NULL; ownership is always taken
  *
  * @return SUCCESS when the work is queued
- * @return -ENOTCONN when no session is open for @p endpoint and @p session_id
+ * @return -ENOTCONN when @p connection has no session open on the instance
  * @return -ENOBUFS when the queue is full
  * @releases net_buf buf
  */
 int stow_runtime_post(
-    struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id, uint32_t arg,
-    struct net_buf* buf);
+    struct stow_runtime* runtime, struct stow_connection* connection, uint32_t arg, struct net_buf* buf);
 
 /**
  * @brief Queue an event for @ref stow_runtime_role.update, called once for each opened session

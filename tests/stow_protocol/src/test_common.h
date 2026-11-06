@@ -8,6 +8,7 @@
 
 #include <gantry/memory.h>
 #include <gantry/stow/stow.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
 #include <gantry/stow/stow_protocol.h>
 #include <gantry/stow/stow_transport.h>
@@ -59,11 +60,11 @@
 #define TEST_TX_TAILROOM 4
 
 /**
- * @brief A captured TX response (paired session_id and net_buf)
+ * @brief A captured TX response and the connection it was sent on
  */
 struct test_capture
 {
-    uint32_t session_id;
+    struct stow_connection* connection;
     struct net_buf* buf;
 };
 
@@ -91,24 +92,6 @@ extern struct stow_transport test_transport;
 void test_refuse_sends(bool refuse);
 
 /**
- * @brief Open a session through the protocol endpoint
- *
- * @param session_id Session to open
- * @param roles Roles granted to the session
- * @param transport Transport that carries the session's messages
- *
- * @return The endpoint's result
- */
-int test_endpoint_open(uint32_t session_id, stow_role_t roles, struct stow_transport* transport);
-
-/**
- * @brief Close a session through the protocol endpoint
- *
- * @param session_id Session to close
- */
-void test_endpoint_close(uint32_t session_id);
-
-/**
  * @brief Make the fake transport block inside send until unblocked
  *
  * @param block Whether sends block
@@ -121,18 +104,18 @@ void test_block_sends(bool block);
 void test_await_blocked_send(void);
 
 /**
- * @brief Open a session on the fake transport
+ * @brief Open a connection on the fake transport
  *
- * @param session_id Session to open
- * @param roles Roles granted to the session
+ * @param connection The connection
+ * @param roles Roles granted to its server session
  */
-void test_open_session(uint32_t session_id, stow_role_t roles);
+void test_open(struct stow_connection* connection, stow_role_t roles);
 
 /**
  * @brief Allocate an RX net_buf from the shared test pool
  *
  * @details The caller writes CBOR bytes into the buf using net_buf_add and
- * passes it to the protocol endpoint. The protocol takes its own
+ * passes it to a connection. The protocol takes its own
  * reference; the caller should net_buf_unref after submitting.
  */
 struct net_buf* test_alloc_rx(void);
@@ -140,13 +123,13 @@ struct net_buf* test_alloc_rx(void);
 /**
  * @brief Submit a hand-crafted CBOR request to the protocol
  *
- * @param session_id The session that owns the request
+ * @param connection Connection the request arrives on
  * @param data Encoded CBOR bytes
  * @param len Length of the encoded payload
  *
- * @return 0 when the request was handed to the endpoint, -ENOMEM when no RX buffer was free
+ * @return 0 when the request was handed to the connection, -ENOMEM when no RX buffer was free
  */
-int test_submit_rx(uint32_t session_id, const uint8_t* data, size_t len);
+int test_submit_rx(struct stow_connection* connection, const uint8_t* data, size_t len);
 
 /**
  * @brief Wait for and return the next captured TX response

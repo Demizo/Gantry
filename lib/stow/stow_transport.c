@@ -14,6 +14,7 @@
 
 #include <gantry/error.h>
 #include <gantry/ownership.h>
+#include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
 #include <gantry/stow/stow_transport.h>
 #include <stdbool.h>
@@ -25,9 +26,20 @@
 //* Public Function Definitions
 //**********************************************************
 
-int stow_outgoing_begin(
-    struct stow_outgoing* out, struct stow_transport* transport, uint32_t session_id, uint32_t limit)
+int stow_transport_send(struct stow_connection* connection, struct net_buf* buf)
 {
+    struct stow_transport* transport = connection->transport;
+    int ret = transport->send(transport, connection, buf);
+    if (ret != SUCCESS)
+    {
+        net_buf_unref(buf);
+    }
+    return ret;
+}
+
+int stow_outgoing_begin(struct stow_outgoing* out, struct stow_connection* connection, uint32_t limit)
+{
+    struct stow_transport* transport = connection->transport;
     struct net_buf* buf = net_buf_alloc(transport->pool, K_NO_WAIT);
     if (buf == NULL)
     {
@@ -35,7 +47,7 @@ int stow_outgoing_begin(
     }
     __ASSERT(
         transport->headroom + transport->tailroom <= buf->size,
-        "Begin only on a transport stow_transport_usable accepts");
+        "Begin only on a connection opened on a transport stow_transport_usable accepts");
     net_buf_reserve(buf, transport->headroom);
 
     size_t budget = net_buf_tailroom(buf) - transport->tailroom;
@@ -45,23 +57,21 @@ int stow_outgoing_begin(
     }
     stow_msg_writer_init(&out->writer, net_buf_tail(buf), budget);
     out->buf = buf;
-    out->transport = transport;
-    out->session_id = session_id;
+    out->connection = connection;
     PASS_OWNERSHIP(buf);
     return SUCCESS;
 }
 
 int stow_outgoing_send(struct stow_outgoing* out)
 {
-    struct stow_transport* transport = out->transport;
-    uint32_t session_id = out->session_id;
+    struct stow_connection* connection = out->connection;
     struct net_buf* buf = NULL;
     int ret = stow_outgoing_finish(out, &buf);
     if (ret != SUCCESS)
     {
         return ret;
     }
-    return stow_transport_send(transport, session_id, buf);
+    return stow_transport_send(connection, buf);
 }
 
 int stow_outgoing_finish(struct stow_outgoing* out, struct net_buf** buf_out)

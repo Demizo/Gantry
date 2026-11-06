@@ -4,8 +4,6 @@ menu "Example App"
 
 rsource "config/Kconfig.main"
 
-rsource "config/Kconfig.session"
-
 rsource "config/Kconfig.uart"
 
 rsource "config/Kconfig.ble"
