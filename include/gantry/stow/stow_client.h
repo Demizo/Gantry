@@ -99,7 +99,7 @@ struct stow_client
 /**
  * @brief Whether a connected peer has an expected item
  */
-enum stow_client_availability
+enum stow_client_item_availability
 {
     STOW_CLIENT_MISSING = 0,      /**< The peer has no item with the expected name */
     STOW_CLIENT_INCOMPATIBLE = 1, /**< The peer's item differs in type or constraints */
@@ -155,7 +155,7 @@ typedef void (*stow_client_cb_t)(event_t* event, void* user_data);
 /**
  * @brief What the peer reported in its Hello Response
  */
-struct stow_client_peer_info
+struct stow_client_peer_hello
 {
     uint32_t max_message; /**< Largest request the peer accepts, in bytes */
     stow_role_t roles;    /**< Roles the session holds, named by the generated role constants */
@@ -289,7 +289,7 @@ struct stow_connection* stow_client_peer_connection(struct stow_client_peer* pee
  * @return SUCCESS when the peer is connected
  * @return -ENOTCONN when it is not
  */
-int stow_client_peer_info(struct stow_client_peer* peer, struct stow_client_peer_info* info_out);
+int stow_client_peer_info(struct stow_client_peer* peer, struct stow_client_peer_hello* info_out);
 
 /**
  * @brief Check whether a connected peer has an expected item
@@ -299,7 +299,7 @@ int stow_client_peer_info(struct stow_client_peer* peer, struct stow_client_peer
  *
  * @return The item's availability, @ref STOW_CLIENT_MISSING while the peer is not connected
  */
-enum stow_client_availability stow_client_availability(struct stow_client_peer* peer, uint16_t id);
+enum stow_client_item_availability stow_client_availability(struct stow_client_peer* peer, uint16_t id);
 
 /**
  * @brief Get the values of one or more items, blocking until the response

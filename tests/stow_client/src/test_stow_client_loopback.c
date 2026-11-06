@@ -31,12 +31,12 @@ ZTEST(stow_client_loopback, test_a_connected_peer_reports_its_items_and_limits)
 {
     for (uint16_t id = 0; id < PEER_ID_COUNT; id++)
     {
-        enum stow_client_availability expected =
+        enum stow_client_item_availability expected =
             (id == PEER_ID_FIRMWARE_VERSION) ? STOW_CLIENT_MISSING : STOW_CLIENT_AVAILABLE;
         zassert_equal(stow_client_availability(peer, id), expected, "item %u", id);
     }
 
-    struct stow_client_peer_info info;
+    struct stow_client_peer_hello info;
     zassert_equal(stow_client_peer_info(peer, &info), 0);
     zassert_equal(info.max_message, TEST_BUF_SIZE);
     zassert_equal(info.roles, PEER_ROLE_GUEST);
@@ -364,7 +364,7 @@ ZTEST(stow_client_loopback, test_disconnected_peer_refuses_requests)
     struct stow_client_value value;
     zassert_equal(stow_client_get_one(peer, PEER_ID_COUNTER, &value), -ENOTCONN);
     zassert_equal(stow_client_availability(peer, PEER_ID_COUNTER), STOW_CLIENT_MISSING);
-    struct stow_client_peer_info info;
+    struct stow_client_peer_hello info;
     zassert_equal(stow_client_peer_info(peer, &info), -ENOTCONN);
 }
 
@@ -401,7 +401,7 @@ ZTEST(stow_client_loopback, test_a_peer_slot_is_reused_only_once_released)
     zassert_equal(test_next_hook(TEST_WAIT).hook, TEST_HOOK_DISCONNECTED);
     test_settle();
     zassert_equal(test_open_client(&extra), -ENOMEM, "slot reused while referenced");
-    struct stow_client_peer_info info;
+    struct stow_client_peer_hello info;
     zassert_equal(stow_client_peer_info(others[0], &info), -ENOTCONN);
 
     struct stow_client_peer* closed = others[0];

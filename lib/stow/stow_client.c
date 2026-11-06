@@ -185,7 +185,7 @@ static int encode_request(
     struct net_buf** buf_out)
 {
     struct stow_outgoing out;
-    int ret = stow_outgoing_begin(&out, connection, peer->info.max_message);
+    int ret = stow_outgoing_begin(&out, connection, peer->hello.max_message);
     if (ret != SUCCESS)
     {
         return ret;
@@ -746,22 +746,22 @@ const struct stow_client* stow_client_peer_client(struct stow_client_peer* peer)
 
 struct stow_connection* stow_client_peer_connection(struct stow_client_peer* peer) { return peer->session.connection; }
 
-int stow_client_peer_info(struct stow_client_peer* peer, struct stow_client_peer_info* info_out)
+int stow_client_peer_info(struct stow_client_peer* peer, struct stow_client_peer_hello* info_out)
 {
     k_spinlock_key_t key = k_spin_lock(&peer->lock);
     bool ready = (peer->state == PEER_READY);
     if (ready)
     {
-        *info_out = peer->info;
+        *info_out = peer->hello;
     }
     k_spin_unlock(&peer->lock, key);
     return ready ? SUCCESS : -ENOTCONN;
 }
 
-enum stow_client_availability stow_client_availability(struct stow_client_peer* peer, uint16_t id)
+enum stow_client_item_availability stow_client_availability(struct stow_client_peer* peer, uint16_t id)
 {
     k_spinlock_key_t key = k_spin_lock(&peer->lock);
-    enum stow_client_availability availability = STOW_CLIENT_MISSING;
+    enum stow_client_item_availability availability = STOW_CLIENT_MISSING;
     if (peer->state == PEER_READY && id < peer_item_count(peer))
     {
         availability = peer->items[id].availability;

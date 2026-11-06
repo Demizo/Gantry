@@ -60,7 +60,7 @@ ZTEST(stow_client_compat, test_a_peer_with_small_messages_is_verified_in_several
     test_client_headroom = TEST_BUF_SIZE - 40;
     peer = test_connect(&link, &test_variant_client, STOW_ROLE_GUEST);
 
-    struct stow_client_peer_info info;
+    struct stow_client_peer_hello info;
     zassert_equal(stow_client_peer_info(peer, &info), 0);
     zassert_equal(info.max_message, 128);
     zassert_equal(stow_client_availability(peer, VARIANT_ID_GONE), STOW_CLIENT_MISSING);

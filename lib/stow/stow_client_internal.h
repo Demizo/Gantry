@@ -106,8 +106,8 @@ struct slot
  */
 struct item_state
 {
-    uint16_t remote_id;                         /**< The peer's ID for the item */
-    enum stow_client_availability availability; /**< Whether the peer has the item */
+    uint16_t remote_id;                              /**< The peer's ID for the item */
+    enum stow_client_item_availability availability; /**< Whether the peer has the item */
 };
 
 /**
@@ -142,7 +142,7 @@ struct stow_client_peer
     struct item_state items[CONFIG_STOW_CLIENT_MAX_ITEMS]; /**< One entry per expected item */
     struct stow_msg_items resolver;                        /**< Maps the peer's item IDs to available items */
     enum peer_state state;                                 /**< Connection state */
-    struct stow_client_peer_info info;                     /**< What the peer reported in its Hello Response */
+    struct stow_client_peer_hello hello;                   /**< What the peer reported in its Hello Response */
     struct k_spinlock lock;                                /**< Guards the slots, tags and connection state */
     struct k_sem slot_free;                                /**< Given when a slot or tag may have freed */
     struct peer_slots slots;                               /**< Pending requests and tags */

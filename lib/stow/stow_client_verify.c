@@ -87,7 +87,7 @@ static int send_verify_request(struct stow_client_peer* peer, enum stow_message_
     }
 
     struct stow_outgoing out;
-    int ret = stow_outgoing_begin(&out, peer->session.connection, peer->info.max_message);
+    int ret = stow_outgoing_begin(&out, peer->session.connection, peer->hello.max_message);
     if (ret != SUCCESS)
     {
         (void)z_stow_client_slot_cancel(peer, slot, slot->seq);
@@ -258,7 +258,7 @@ void z_stow_client_verify_start(struct stow_client_peer* peer)
     {
         peer->items[id] = (struct item_state){ .availability = STOW_CLIENT_MISSING };
     }
-    peer->info = (struct stow_client_peer_info){ 0 };
+    peer->hello = (struct stow_client_peer_hello){ 0 };
     peer->verify.start = 0U;
     peer->verify.count = 0U;
     peer->verify.singly_until = 0U;
@@ -300,8 +300,8 @@ void z_stow_client_verify_response(
 
     if (request_code == STOW_MSG_HELLO)
     {
-        peer->info.max_message = msg->hello.max_message;
-        peer->info.roles = msg->hello.roles;
+        peer->hello.max_message = msg->hello.max_message;
+        peer->hello.roles = msg->hello.roles;
         send_describe(peer, 0U);
         return;
     }
