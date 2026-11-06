@@ -1,6 +1,6 @@
-========
-Stow API
-========
+==========================
+Using the Stow in Firmware
+==========================
 
 Overview
 ========
@@ -14,7 +14,7 @@ The Stow API is non-blocking, thread-safe, and can be called from interrupt cont
 Initialization
 ==============
 
-Call :any:`stow_init` once at startup before accessing any items. This loads persistent values from storage.
+The Stow loads persistent values from storage at boot, before application modules run.
 
 Storage
 -------
@@ -26,7 +26,7 @@ Validation
 
 When saved values are loaded from storage, they are validated against the item's *current* constraints. If the saved value is no longer valid, the item is reverted to its default and the saved value is discarded. For structs, all fields must be valid for the saved value to be valid. Notably, if the structure of a struct changes (e.g. fields are added or removed) old saved values are invalidated.
 
-The Stow does not provide any complex migration mechanisms, but the automatic validation should cover most use cases. Ideally, usage of the Stow should lend itself to atomic data items that do not require complex migration. If migration is necessary, consider a custom implementation of ``stow_storage.c`` to intercept and migrate stored values.
+The Stow has no migration mechanism, but the automatic validation should cover most use cases. Prefer atomic data items that never need migrating.
 
 Get Items
 =========
@@ -101,7 +101,7 @@ Subscriptions
 The Stow API allows modules to subscribe to items. The subscription callback will fire whenever the associated item is changed. Subscriptions can be by handle or copy:
 
 ``STOW_SUBSCRIPTION_HANDLE``
-   Handle subscriptions simply notify a subscriber *that* and item changed, not what value it changed to. The callback receives only the item ID. Subscribers must read the current value via :any:`STOW_GET`. Notably, an item's value may change by the time a subscriber reads the current value. Use this when you only care about the latest value.
+   Handle subscriptions simply notify a subscriber *that* an item changed, not what value it changed to. The callback receives only the item ID. Subscribers must read the current value via :any:`STOW_GET`. Notably, an item's value may change by the time a subscriber reads the current value. Use this when you only care about the latest value.
 
 ``STOW_SUBSCRIPTION_COPY``
    If guaranteed delivery is needed, copy subscriptions can be used. Copy subscriptions notify subscribers whenever an item's value changes, including the value that the item was changed to. The callback receives a copy of the value at the moment the update occurred. Use this for guaranteed delivery of every value.
@@ -170,7 +170,7 @@ Items may optionally override the default get, set, and validation. These functi
    Replaces the default interface ``get``, after the permission check when called via :any:`stow_get_external`. This could be used to read a value on demand rather than reading from stored state.
 
 ``custom_set``
-   Replaces the default interface ``set``, after the permission check (when called via :any:`stow_set_external`), constraint validation, and any ``custom_validate``. This to intercept writes and apply modifications before saving. ``custom_set`` can call the default ``set`` implementation after its custom logic to ensure the new value is set in the Stow.
+   Replaces the default interface ``set``, after the permission check (when called via :any:`stow_set_external`), constraint validation, and any ``custom_validate``. Use it to intercept writes and apply modifications before saving. ``custom_set`` can call the default ``set`` implementation after its custom logic to ensure the new value is set in the Stow.
 
 **Example:**
 
@@ -189,7 +189,7 @@ Items may optionally override the default get, set, and validation. These functi
    {
       // Perform a modification (e.g. divide by 2)
       // Use care to ensure the value is always valid given the item's constraints
-      value.int_value = value.int_value / 2;
+      value.data.int_value = value.data.int_value / 2;
 
       // Call the default set implementation to store the value
       return item->interface->set(item->value_ptr, value);
@@ -206,7 +206,7 @@ Authentication
 
 Each Stow item has access controls for reading and writing values. The internal API (:any:`stow_set`, :any:`stow_get`, :any:`stow_subscribe`) takes no role parameter and performs no permission check. Internal firmware modules always have full access.
 
-Callers that must be checked against an item's permissions use the external variants instead: :any:`stow_set_external`, :any:`stow_get_external`, and :any:`stow_subscribe_external`. The :doc:`Stow Protocol </stow/protocol>` is the primary example. Each function takes a bitfield of the caller's current roles, checks it against the item's permission mask, and delegates to the corresponding core function on success.
+Callers that must be checked against an item's permissions use the external variants instead: :any:`stow_set_external`, :any:`stow_get_external`, and :any:`stow_subscribe_external`. The Stow server is the primary example, with the roles each client's connection holds (see :doc:`server`). Each function takes a bitfield of the caller's current roles, checks it against the item's permission mask, and delegates to the corresponding core function on success.
 
 Each item's permissions are defined by a bitfield of roles. Roles can be defined in the :doc:`schema </stow/schema>`. If the caller has **any** of the allowed roles, it has access. A permission mask of ``STOW_ROLE_INTERNAL`` (``0``) marks an item as internal-only, so no external caller can access it.
 
