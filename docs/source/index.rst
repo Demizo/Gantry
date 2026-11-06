@@ -9,7 +9,7 @@ Overview
 
 A Gantry application is composed of independent :doc:`/module/index`. Each module communicates with the rest of the system through :doc:`/events/index`. State is shared between modules via the :doc:`/stow/index`.
 
-The Stow is the core of a Gantry application. It is a key-value store with device configuration, live state, and information. The Stow uses a publish/subscribe model where modules can update values and get notified about changes. External clients can access the Stow via the :doc:`/stow/protocol`. The Stow is self-describing so clients can dynamically discover information and supported features. The protocol includes role based authentication, type validation, and value constraints for all items within the Stow. The protocol's basic operations (set, get, and subscribe) eliminate the need for overly complex communication protocols.
+The Stow is the core of a Gantry application. It is a key-value store with device configuration, live state, and information. The Stow uses a publish/subscribe model where modules can update values and get notified about changes. External clients can access the Stow through the Stow Protocol, see :doc:`/stow/server`. The Stow is self-describing so clients can dynamically discover information and supported features. The protocol includes role based authentication, type validation, and value constraints for all items within the Stow. The protocol's basic operations (set, get, and subscribe) eliminate the need for overly complex communication protocols.
 
 Benefits
 --------

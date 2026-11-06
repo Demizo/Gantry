@@ -5,7 +5,7 @@ Stow
 
 The Stow is the central data store for a Gantry application. It contains system state, configuration values, and device information in the form of individual Stow items (e.g. a string for device name, an integer for battery level, or an enumeration for connection state). The Stow acts as a single source of truth.
 
-Firmware modules and external clients can set, get, or subscribe to items in the Stow. In this way, the Stow acts as a universal interface for device interactions. It provides both a direct API for firmware modules as well as the :doc:`/stow/protocol` for external client communications.
+Firmware modules and external clients can set, get, or subscribe to items in the Stow. In this way, the Stow acts as a universal interface for device interactions. It provides both a direct API for firmware modules and a protocol for external clients, see :doc:`/stow/server`.
 
 By taking a data-driven approach to application architecture, most device functionality, information, and configuration can be clearly represented as a simple collection of data items. The Stow supports a handful of core primitive item types and allows the users to define custom struct types to fit their application's needs. Stow items are defined by the application's ``stow.yaml`` :doc:`schema </stow/schema>` file. The underlying C code is automatically generated at compile time.
 
