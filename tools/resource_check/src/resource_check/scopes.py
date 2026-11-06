@@ -29,6 +29,24 @@ def name_of(identifier: Node) -> Name:
     )
 
 
+def declared_type_name(identifier: Node) -> str | None:
+    """The type name that a parameter or local is declared with, when it is declared as that type itself."""
+    declaration = _declaration_of(identifier)
+    if declaration is None:
+        return None
+    parent = declaration.parent
+    if parent is not None and parent.type == "init_declarator":
+        parent = parent.parent
+    if parent is None or parent.type not in ("declaration", "parameter_declaration"):
+        return None
+    type_node = parent.child_by_field_name("type")
+    return (
+        text(type_node)
+        if type_node is not None and type_node.type == "type_identifier"
+        else None
+    )
+
+
 def parameter_identifiers(function: Node) -> list[Node | None]:
     """A function's parameter names by position, None for an unnamed or variadic parameter."""
     declarator = function.child_by_field_name("declarator")

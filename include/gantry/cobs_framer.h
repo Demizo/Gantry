@@ -48,6 +48,7 @@
  *
  * @param buf Decoded payload
  * @param user_data Opaque pointer supplied to cobs_frame_decoder_init
+ * @releases net_buf buf
  */
 typedef void (*cobs_frame_cb_t)(struct net_buf* buf, void* user_data);
 

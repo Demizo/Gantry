@@ -63,6 +63,32 @@ def test_conditional_release():
     assert forward.releases == [Tag("releases", "net_buf", "buf", "on-non-null")]
 
 
+def test_function_pointer_typedef_tags():
+    scan = _scan("""
+        /** @releases net_buf frame on-success */
+        typedef int (*write_fn)(struct net_buf* frame, void* user_data);
+        typedef void (*untagged_fn)(void* data);
+    """)
+    assert scan.findings == []
+    assert scan.specs == []
+    (write,) = scan.typedefs
+    assert write.name == "write_fn"
+    assert write.params == ("frame", "user_data")
+    assert write.releases == [Tag("releases", "net_buf", "frame", "on-success")]
+
+
+def test_conflicting_typedef_tags_are_reported():
+    first, second = (
+        _scan(
+            f"/** @releases {resource_class} p */\ntypedef void (*f)(void* p);"
+        ).typedefs[0]
+        for resource_class in ("net_buf", "memory")
+    )
+    registry = Annotations()
+    assert registry.add_typedef(first) is None
+    assert "tags on typedef 'f' conflict" in registry.add_typedef(second).text
+
+
 def test_object_like_and_function_like_macros():
     scan = _scan("""
         /** @releases * data */
@@ -259,6 +285,14 @@ def test_same_named_fields_with_matching_tags_and_positions_agree():
             "not followed by a function or macro",
         ),
         ("/** @acquires memory p */\n", "not followed by a function or macro"),
+        (
+            "/** @releases memory p */\ntypedef int count_t;",
+            "not followed by a function or macro",
+        ),
+        (
+            "/** @releases memory nope */\ntypedef void (*f)(void* p);",
+            "'nope' is not a parameter of 'f'",
+        ),
         ("/** @acquires * p */\nvoid f(void** p);", "'*' is only valid on @releases"),
         (
             "/** @acquires memory p sometimes */\nvoid f(void** p);",

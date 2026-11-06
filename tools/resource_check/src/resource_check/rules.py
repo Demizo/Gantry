@@ -13,6 +13,7 @@ from .ast_nodes import (
     is_assignment,
     line,
     result_identifier,
+    strip_parentheses,
     text,
     unwrap_identifier_reference,
 )
@@ -39,7 +40,13 @@ from .dataflow import (
     gives_another_value,
 )
 from .findings import Finding
-from .scopes import Name, name_of, parameter_identifiers, remembered
+from .scopes import (
+    Name,
+    declared_type_name,
+    name_of,
+    parameter_identifiers,
+    remembered,
+)
 
 
 class RuleKind(Protocol):
@@ -60,9 +67,29 @@ def _tracked_identifier(call_node: Node, spec: Spec, tag: Tag) -> Node | None:
 
 
 def callee_spec(annotations: Annotations, call_node: Node) -> Spec | None:
-    return annotations.get(call_name(call_node)) or annotations.get_field(
-        called_field(call_node)
+    callee = _called_pointer(call_node.child_by_field_name("function"))
+    typedef = (
+        annotations.get_typedef(declared_type_name(callee))
+        if callee is not None and callee.type == "identifier"
+        else None
     )
+    return (
+        typedef
+        or annotations.get(call_name(call_node))
+        or annotations.get_field(called_field(call_node))
+    )
+
+
+def _called_pointer(callee: Node | None) -> Node | None:
+    """The function pointer a call goes through: `release` in `release(...)` or `(*release)(...)`."""
+    callee = strip_parentheses(callee)
+    if (
+        callee is not None
+        and callee.type == "pointer_expression"
+        and text(callee.child_by_field_name("operator")) == "*"
+    ):
+        return strip_parentheses(callee.child_by_field_name("argument"))
+    return callee
 
 
 def call_events(annotations: Annotations, call_node: Node) -> list[Event]:
@@ -542,8 +569,9 @@ class UncapturedResultRuleKind:
                     file=file_path,
                     line=call_line,
                     text=(
-                        f"[{file_path}:{call_line}] POLICY ERROR: The result of {spec.name} must be "
-                        f"assigned to an identifier. Static analysis requires the use of identifiers!"
+                        f"[{file_path}:{call_line}] POLICY ERROR: The result of "
+                        f"{text(call.child_by_field_name('function'))} must be assigned to an identifier. "
+                        f"Static analysis requires the use of identifiers!"
                     ),
                 )
 

@@ -45,6 +45,7 @@
  * @param user_data Opaque pointer from @ref stow_cobs_transport_config
  *
  * @return SUCCESS when the frame was accepted, otherwise a negative errno
+ * @releases net_buf frame on-success
  */
 typedef int (*stow_cobs_write_t)(struct net_buf* frame, void* user_data);
 

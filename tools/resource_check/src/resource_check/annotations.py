@@ -23,6 +23,7 @@ _DECLARATION_TYPES = (
     "declaration",
     "field_declaration",
     "function_definition",
+    "type_definition",
     "preproc_def",
     "preproc_function_def",
 )
@@ -67,15 +68,18 @@ class Spec:
 class Scan:
     specs: list[Spec] = field(default_factory=list)
     fields: list[Spec] = field(default_factory=list)
+    typedefs: list[Spec] = field(default_factory=list)
     findings: list[Finding] = field(default_factory=list)
 
 
 class Annotations:
-    """Tags of functions and macros by name, and of function pointer fields by field name."""
+    """Tags of functions and macros by name, of function pointer fields by field name, and of function pointer
+    typedefs by type name."""
 
     def __init__(self):
         self._specs: dict[str, Spec] = {}
         self._fields: dict[str, Spec] = {}
+        self._typedefs: dict[str, Spec] = {}
 
     def get(self, name: str | None) -> Spec | None:
         return self._specs.get(name) if name is not None else None
@@ -83,30 +87,28 @@ class Annotations:
     def get_field(self, name: str | None) -> Spec | None:
         return self._fields.get(name) if name is not None else None
 
+    def get_typedef(self, name: str | None) -> Spec | None:
+        return self._typedefs.get(name) if name is not None else None
+
     def copy(self) -> "Annotations":
         clone = Annotations()
         clone._specs = dict(self._specs)
         clone._fields = dict(self._fields)
+        clone._typedefs = dict(self._typedefs)
         return clone
 
     def add(self, spec: Spec) -> Finding | None:
-        existing = self._specs.get(spec.name)
-        if existing is None:
-            self._specs[spec.name] = spec
-            return None
-        if existing.tags == spec.tags:
-            return None
-        return _error(
-            spec.file,
-            spec.line,
-            f"tags on '{spec.name}' conflict with the tags at {existing.file}:{existing.line}",
-        )
+        return _add_named(self._specs, spec, f"'{spec.name}'")
+
+    def add_typedef(self, spec: Spec) -> Finding | None:
+        return _add_named(self._typedefs, spec, f"typedef '{spec.name}'")
 
     def add_scan(self, scan: Scan) -> list[Finding]:
-        """Adds a scan's functions and fields, returning a finding for each conflict."""
+        """Adds a scan's functions, fields and typedefs, returning a finding for each conflict."""
         conflicts = [
             *(self.add(spec) for spec in scan.specs),
             *(self.add_field(spec) for spec in scan.fields),
+            *(self.add_typedef(spec) for spec in scan.typedefs),
         ]
         return [conflict for conflict in conflicts if conflict is not None]
 
@@ -131,6 +133,20 @@ class Annotations:
             spec.line,
             f"tags on field '{spec.name}' {problem} at {existing.file}:{existing.line}",
         )
+
+
+def _add_named(registry: dict[str, Spec], spec: Spec, what: str) -> Finding | None:
+    existing = registry.get(spec.name)
+    if existing is None:
+        registry[spec.name] = spec
+        return None
+    if existing.tags == spec.tags:
+        return None
+    return _error(
+        spec.file,
+        spec.line,
+        f"tags on {what} conflict with the tags at {existing.file}:{existing.line}",
+    )
 
 
 def _error(file: str, line: int, message: str) -> Finding:
@@ -163,7 +179,7 @@ class Declaration:
 
 
 def _pointer_field_name(declarator: Node | None) -> Node | None:
-    """The name in a function pointer field's `(*name)`."""
+    """The name in a function pointer field's or typedef's `(*name)`."""
     if declarator is None or declarator.type != "parenthesized_declarator":
         return None
     pointer = declarator.named_children[0] if declarator.named_children else None
@@ -187,9 +203,13 @@ def describe_declaration(node: Node) -> Declaration | None:
     if declarator is None or declarator.type != "function_declarator":
         return None
     name = declarator.child_by_field_name("declarator")
-    if node.type == "field_declaration":
+    if node.type in ("field_declaration", "type_definition"):
         name = _pointer_field_name(name)
-    if name is None or name.type not in ("identifier", "field_identifier"):
+    if name is None or name.type not in (
+        "identifier",
+        "field_identifier",
+        "type_identifier",
+    ):
         return None
     type_node = node.child_by_field_name("type")
     returns_void = (
@@ -296,7 +316,7 @@ def scan_tree(tree: Tree, file: str) -> Scan:
                 _error(
                     file,
                     tags[0].line,
-                    "tag is not followed by a function or macro declaration, or a function pointer field",
+                    "tag is not followed by a function or macro declaration, or a function pointer field or typedef",
                 )
             )
             continue
@@ -313,7 +333,10 @@ def scan_tree(tree: Tree, file: str) -> Scan:
         scan.findings.extend(conflicts)
         if conflicts or not valid:
             continue
-        specs = scan.fields if following.type == "field_declaration" else scan.specs
+        specs = {
+            "field_declaration": scan.fields,
+            "type_definition": scan.typedefs,
+        }.get(following.type, scan.specs)
         specs.append(
             Spec(
                 described.name,
