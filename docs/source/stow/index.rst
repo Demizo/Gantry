@@ -12,11 +12,10 @@ By taking a data-driven approach to application architecture, most device functi
 .. toctree::
    :maxdepth: 1
 
-   Types <types>
-   Schema <schema>
-   API <api>
-   Protocol <protocol>
-   Client <client>
+   Defining Items <schema>
+   Using the Stow in Firmware <api>
+   Reading Another Device's Stow <client>
+   Protocol Reference <protocol>
 
 How It Works
 ============

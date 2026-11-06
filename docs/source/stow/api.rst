@@ -152,6 +152,8 @@ Items can be serialized to and from CBOR. Items are encoded when stored in non-v
    STOW_DECODE(decoder, STOW_ID_TEST_INT, &decoded);
    STOW_RELEASE(STOW_ID_TEST_INT, &decoded);
 
+.. _stow-custom-interface:
+
 Custom Interface
 ================
 
