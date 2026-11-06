@@ -353,3 +353,25 @@ def test_library_annotations_cover_the_gantry_headers(library_annotations):
         "irq_lock",
     ):
         assert library_annotations.get(name) is not None, name
+
+
+def test_main_checks_the_functions_of_an_annotation_header_once(
+    tmp_path, capsys, monkeypatch
+):
+    include = tmp_path / "include"
+    include.mkdir()
+    (include / "app.h").write_text(
+        "/** @acquires msg msg_ptr */\nint msg_alloc(int size, void** msg_ptr);\n"
+        "static inline void leaks(void) { void* msg; msg_alloc(4, &msg); }\n"
+    )
+    for name in ("a.c", "b.c"):
+        (tmp_path / name).write_text('#include "app.h"\nint f(void) { return 0; }\n')
+    monkeypatch.chdir(tmp_path)
+
+    assert (
+        main(["a.c", "b.c", "--annotations", "include", "--annotations", str(include)])
+        == 1
+    )
+    out = capsys.readouterr().out
+    assert out.count("'msg'") == 1
+    assert f"[{Path('include') / 'app.h'}:" in out

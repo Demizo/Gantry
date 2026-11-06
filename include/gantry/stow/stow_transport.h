@@ -17,7 +17,6 @@
 #pragma once
 
 #include <gantry/error.h>
-#include <gantry/ownership.h>
 #include <gantry/stow/types/stow_types.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -152,7 +151,6 @@ static inline int stow_transport_alloc(
     }
     *buf_out = buf;
     *budget_out = budget;
-    PASS_OWNERSHIP(buf);
     return SUCCESS;
 }
 

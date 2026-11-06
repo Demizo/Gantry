@@ -5,7 +5,7 @@ Resource Checker
 Overview
 ========
 
-The resource checker reports a resource acquired in a function and not released on some path out of the function, a resource released a second time, a resource used after its release, an acquire or an assignment over an identifier that may still hold a resource, a marker on a path where the resource may already be released, and a parameter released before a failure return that leaves it to the caller. It covers Gantry's reference counted memory, events and Stow values, and common Zephyr resources such as IRQ locks, mutexes, spinlocks and ``net_buf``. It runs automatically when Gantry is included as a module.
+The resource checker reports a resource acquired in a function and not released on some path out of the function, a resource released a second time, a resource used after its release, an acquire or an assignment over an identifier that may still hold a resource, a marker on a path where the resource may already be released, and a parameter released before a failure return that leaves it to the caller. It covers Gantry's reference counted memory, events and Stow values, and common Zephyr resources such as IRQ locks, mutexes, spinlocks and ``net_buf``. It runs automatically when Gantry is included as a module. The Stow sources that stow-gen writes for an application all come from one template, so they are checked once, by a test in ``tests/resource_check`` that renders the ``tests/stow`` schema, which has a field of every kind.
 
 The checker is a Python tool built on `tree-sitter <https://tree-sitter.github.io/tree-sitter/>`_. It reads the unexpanded source, so it needs no build, include paths or compile flags. The arms of an ``#if`` in a function body are checked as alternative branches, so a function must be clean in every configuration. An arm under ``#if 0`` is never compiled, and an ``#if 1`` arm is the only one that is. It lives in ``tools/resource_check`` as the standalone ``resource-check`` package and does not depend on Gantry, so it can be installed into other projects.
 
@@ -16,7 +16,7 @@ Usage
 
     uv run --project tools/resource_check resource-check <path>... [--annotations <file-or-dir>]...
 
-Each ``<path>`` is a ``.c`` file or a directory searched for ``.c`` files. The checker exits non-zero if it reports any of these, a policy violation, an annotation error or code it could not parse.
+Each ``<path>`` is a ``.c`` file or a directory searched for ``.c`` files. Functions defined in the headers that annotations are read from, such as ``static inline`` functions, are checked too, once per run. The checker exits non-zero if it reports any of these, a policy violation, an annotation error or code it could not parse.
 
 Annotations are used to determine what function acquire or release resources. The resource checker includes annotation for common Zephyr functions that allocate or release resources. Annotations are read from functions in the checked source, ``--annotations`` provides additional files to read annotations from.
 

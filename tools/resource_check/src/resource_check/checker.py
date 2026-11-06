@@ -3,7 +3,12 @@ from pathlib import Path
 
 from tree_sitter import Parser
 
-from .annotations import Annotations, load_annotations, scan_tree
+from .annotations import (
+    Annotations,
+    iter_annotation_files,
+    load_annotations,
+    scan_tree,
+)
 from .ast_nodes import line
 from .cfg import build_cfg
 from .findings import Finding
@@ -72,12 +77,17 @@ def main(argv=None) -> int:
 
     tree_sitter_parser = make_parser()
     checked_dirs = [path for path in args.paths if path.is_dir()]
-    sources = [BUNDLED_ANNOTATIONS, *args.annotations, *checked_dirs]
-    annotations, findings = load_annotations(sources, tree_sitter_parser)
+    annotation_sources = [BUNDLED_ANNOTATIONS, *args.annotations, *checked_dirs]
+    annotations, findings = load_annotations(annotation_sources, tree_sitter_parser)
 
-    for target in args.paths:
-        for c_file in iter_c_files(target):
-            findings.extend(check_file(c_file, annotations, tree_sitter_parser))
+    # A header reached through more than one annotation path is checked once, under its first spelling.
+    headers: dict[Path, Path] = {}
+    for source in [*args.annotations, *checked_dirs]:
+        for header in iter_annotation_files(source):
+            headers.setdefault(header.resolve(), header)
+    c_files = [c_file for target in args.paths for c_file in iter_c_files(target)]
+    for path in [*headers.values(), *c_files]:
+        findings.extend(check_file(path, annotations, tree_sitter_parser))
 
     unique = {(f.file, f.line, f.text): f for f in findings}
     for finding in sorted(unique.values(), key=lambda f: (f.file, f.line)):

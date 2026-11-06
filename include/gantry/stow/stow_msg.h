@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <gantry/ownership.h>
 #include <gantry/stow/types/stow_types.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -244,6 +245,7 @@ static inline void stow_msg_entry_release(struct stow_msg_entry* entry)
     {
         entry->codec->release(value);
     }
+    PASS_OWNERSHIP(entry);
 }
 
 /**

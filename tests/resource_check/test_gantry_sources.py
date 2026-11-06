@@ -1,4 +1,5 @@
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ INCLUDE = REPO / "include"
 LIB = REPO / "lib"
 SAMPLE_SRC = REPO / "samples" / "example_app" / "src"
 SAMPLE_INC = REPO / "samples" / "example_app" / "inc"
+STOW_SCHEMA = REPO / "tests" / "stow" / "stow.yaml"
 
 
 def _annotations_with(include_dir: Path):
@@ -300,3 +302,42 @@ def test_removing_the_pass_ownership_annotation_is_reported(tmp_path):
     findings = _check_tree(LIB, _annotations_with(include))
 
     assert findings
+
+
+@pytest.fixture(scope="module")
+def stow_template_output(tmp_path_factory) -> Path:
+    """The Stow template rendered for `tests/stow`, whose schema has a field of every kind, STRUCT and BUFFER included."""
+    output = tmp_path_factory.mktemp("stow_gen")
+    for generated in ("inc", "src"):
+        (output / generated / "stow").mkdir(parents=True)
+    subprocess.run(
+        [
+            *("uv", "run", "--package", "stow-gen", "stow-gen", "items"),
+            *("--yaml", str(STOW_SCHEMA), "--output-dir", str(output)),
+        ],
+        cwd=REPO,
+        check=True,
+        capture_output=True,
+    )
+    return output / "src" / "stow"
+
+
+def test_the_stow_template_output_is_clean(stow_template_output, library_annotations):
+    assert _check_tree(stow_template_output, library_annotations) == []
+
+
+def test_removing_a_marker_from_the_stow_template_output_is_reported(
+    tmp_path, stow_template_output, library_annotations
+):
+    findings = _check_mutated(
+        tmp_path,
+        library_annotations,
+        stow_template_output / "generated_struct_TestStruct.c",
+        "PASS_OWNERSHIP(struct_value);",
+        "",
+    )
+
+    assert any(
+        "'struct_value'" in finding.text and "not released" in finding.text
+        for finding in findings
+    )
