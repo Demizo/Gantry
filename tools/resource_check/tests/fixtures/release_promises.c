@@ -42,7 +42,7 @@ void clean_null_arm_of_a_parameter_test(struct net_buf* buf)
 /** @releases net_buf buf */
 void tests_a_reassigned_parameter(struct net_buf* buf)
 {
-    buf = NULL;
+    buf = NULL; // ASSIGNED WHILE HELD: buf
     if (buf == NULL)
     {
         return; // LEAK: buf

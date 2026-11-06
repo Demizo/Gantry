@@ -60,7 +60,7 @@ void clean_retried_on_the_failure_arm_after_an_assignment(void)
 {
     void* block = NULL;
     MEM_ALLOC(4, &block);
-    stash(block);
+    PASS_OWNERSHIP(block);
     block = NULL;
     if (MEM_ALLOC(4, &block) != SUCCESS)
     {

@@ -10,6 +10,7 @@ from .ast_nodes import (
     call_args,
     call_name,
     called_field,
+    is_assignment,
     line,
     result_identifier,
     text,
@@ -35,6 +36,7 @@ from .dataflow import (
     find_released_calls,
     find_released_operations,
     find_unmatched_exits,
+    gives_another_value,
 )
 from .findings import Finding
 from .scopes import Name, name_of, remembered
@@ -381,7 +383,8 @@ class ReleasedRuleKind:
 
 
 class AcquiredWhileHeldRuleKind:
-    """Reports an acquire into an identifier that may still hold what an earlier acquire, or the caller, gave it."""
+    """Reports an acquire into an identifier, or an assignment of another value to it, while it may still hold what an
+    earlier acquire, or the caller, gave it."""
 
     def __init__(self, annotations: Annotations):
         self.annotations = annotations
@@ -390,7 +393,14 @@ class AcquiredWhileHeldRuleKind:
     def check(self, cfg: CFG, file_path: str) -> Iterable[Finding]:
         obligations = _obligations_of(cfg, self.annotations, self.events_of)
         events_of = partial(_with_hand_offs, obligations.contract, self.events_of, None)
-        for key, calls in obligations.acquires.items():
+        assignments = [
+            write
+            for block in cfg.blocks
+            for write in block.writes
+            if is_assignment(write)
+        ]
+        for key in obligations.keys():
+            calls = obligations.acquires.get(key, [])
             failure_edges = find_failure_edges(cfg, key, self.events_of)
             null_edges = obligations.null_edges(cfg, key)
 
@@ -412,20 +422,26 @@ class AcquiredWhileHeldRuleKind:
                 )
                 for origin in origins
             ]
-            for call in calls:
-                holders = [origin for origin, held in held_by if call.id in held]
+            overwrites = [
+                write
+                for write in assignments
+                if gives_another_value(write, key, self.events_of)
+            ]
+            for node in [*calls, *overwrites]:
+                holders = [origin for origin, held in held_by if node.id in held]
                 if not holders:
                     continue
-                call_line = line(call)
+                node_line = line(node)
+                verb = "assigned" if node in overwrites else "acquired"
                 origin_line = line(
                     holders[-1] if holders[-1] is not None else cfg.function
                 )
                 yield Finding(
                     file=file_path,
-                    line=call_line,
+                    line=node_line,
                     text=(
-                        f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier.text}' acquired at line "
-                        f"{call_line} while it may still hold the resource acquired on line {origin_line}"
+                        f"[{file_path}:{node_line}] ERROR: Variable '{key.identifier.text}' {verb} at line "
+                        f"{node_line} while it may still hold the resource acquired on line {origin_line}"
                     ),
                 )
 

@@ -51,6 +51,15 @@ def _receives_acquire(write: Node, key: Key, events_of: EventsOf) -> bool:
     )
 
 
+def gives_another_value(write: Node, key: Key, events_of: EventsOf) -> bool:
+    """Whether `write` is an assignment to the identifier of anything but an acquire's result."""
+    return (
+        is_assignment(write)
+        and _writes(write, key.identifier)
+        and not _receives_acquire(write, key, events_of)
+    )
+
+
 def _transfer(
     nodes: list[Node],
     fact: bool,
