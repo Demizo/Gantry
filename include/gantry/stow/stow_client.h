@@ -164,7 +164,9 @@ struct stow_client_peer_info
 /**
  * @brief Hooks called on the client thread, registered with @ref STOW_CLIENT_CB_DEFINE
  *
- * @details Any hook may be NULL. The peer is borrowed for the duration of a hook; take a reference to keep it.
+ * @details Any hook may be NULL. The peer is borrowed for the duration of a hook; take a reference to keep it. Record
+ * what the module needs in the hook itself, such as the peer reference or a flag, and treat anything queued from a hook
+ * as a wake-up, since a full queue drops it.
  */
 struct stow_client_cb
 {

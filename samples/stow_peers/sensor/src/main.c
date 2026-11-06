@@ -29,7 +29,6 @@ LOG_MODULE_REGISTER(sensor_app, LOG_LEVEL_INF);
 //**********************************************************
 
 #define DRAIN_PERIOD K_SECONDS(1)
-#define QUEUE_DEPTH 2U
 #define STACK_SIZE 2048U
 #define PRIORITY 9
 
@@ -38,6 +37,8 @@ LOG_MODULE_REGISTER(sensor_app, LOG_LEVEL_INF);
 //**********************************************************
 
 static void on_connected(struct stow_client_peer* peer, int err);
+static void on_disconnected(struct stow_client_peer* peer);
+static struct stow_client_peer* ref_controller(void);
 static void read_name(struct stow_client_peer* controller);
 static void drain_battery(void);
 static void sensor_app_init(void);
@@ -47,12 +48,24 @@ static void sensor_app_thread(void* arg1, void* arg2, void* arg3);
 //* Static Variable Definitions
 //**********************************************************
 
-K_MSGQ_DEFINE(sensor_queue, sizeof(struct stow_client_peer*), QUEUE_DEPTH, sizeof(void*));
+K_SEM_DEFINE(sensor_wake, 0, 1);
+K_MUTEX_DEFINE(controller_lock);
+
+/**
+ * @brief A reference to the connected controller, taken in the connected hook; guarded by controller_lock
+ */
+static struct stow_client_peer* held_controller;
+
+/**
+ * @brief Set by the connected hook, and cleared by the thread when it reads @ref held_controller
+ */
+static atomic_t controller_changed;
 
 STOW_CLIENT_DEFINE(peer_client, &controller_stow_client_schema, 0);
 
 STOW_CLIENT_CB_DEFINE(sensor_hooks) = {
     .connected = on_connected,
+    .disconnected = on_disconnected,
 };
 
 GANTRY_MODULE_DEFINE(sensor_app, sensor_app_init, sensor_app_thread, STACK_SIZE, PRIORITY);
@@ -67,11 +80,44 @@ static void on_connected(struct stow_client_peer* peer, int err)
     {
         return;
     }
+    k_mutex_lock(&controller_lock, K_FOREVER);
+    stow_client_peer_unref(held_controller);
     stow_client_peer_ref(peer);
-    if (MSGQ_PUT_OWNED(&sensor_queue, (const void*)&peer, peer) != 0)
+    held_controller = peer;
+    PASS_OWNERSHIP(peer);
+    k_mutex_unlock(&controller_lock);
+
+    atomic_set(&controller_changed, 1);
+    k_sem_give(&sensor_wake);
+}
+
+static void on_disconnected(struct stow_client_peer* peer)
+{
+    k_mutex_lock(&controller_lock, K_FOREVER);
+    if (held_controller == peer)
     {
-        stow_client_peer_unref(peer);
+        stow_client_peer_unref(held_controller);
+        held_controller = NULL;
     }
+    k_mutex_unlock(&controller_lock);
+}
+
+/**
+ * @brief Take a reference to the connected controller
+ *
+ * @return The controller, or NULL when none is connected
+ * @acquires stow_client_peer return on-non-null
+ */
+static struct stow_client_peer* ref_controller(void)
+{
+    k_mutex_lock(&controller_lock, K_FOREVER);
+    struct stow_client_peer* controller = held_controller;
+    if (controller != NULL)
+    {
+        stow_client_peer_ref(controller);
+    }
+    k_mutex_unlock(&controller_lock);
+    return controller;
 }
 
 static void read_name(struct stow_client_peer* controller)
@@ -109,15 +155,19 @@ static void sensor_app_thread(void* arg1, void* arg2, void* arg3)
 
     while (true)
     {
-        struct stow_client_peer* controller = NULL;
-        if (k_msgq_get(&sensor_queue, (void*)&controller, DRAIN_PERIOD) == 0)
-        {
-            read_name(controller);
-            stow_client_peer_unref(controller);
-        }
-        else
+        if (k_sem_take(&sensor_wake, DRAIN_PERIOD) != 0)
         {
             drain_battery();
+        }
+
+        if (atomic_clear(&controller_changed) != 0)
+        {
+            struct stow_client_peer* controller = ref_controller();
+            if (controller != NULL)
+            {
+                read_name(controller);
+                stow_client_peer_unref(controller);
+            }
         }
     }
 }
