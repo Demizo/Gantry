@@ -7,7 +7,7 @@ Overview
 
 The resource checker reports a resource acquired in a function and not released on some path out of the function, a resource released a second time, a resource used after its release, and a resource acquired into an identifier that may still hold one. It covers Gantry's reference counted memory, events and Stow values, and common Zephyr resources such as IRQ locks, mutexes, spinlocks and ``net_buf``. It runs automatically when Gantry is included as a module.
 
-The checker is a Python tool built on `tree-sitter <https://tree-sitter.github.io/tree-sitter/>`_. It reads the unexpanded source, so it needs no build, include paths or compile flags. It lives in ``tools/resource_check`` as the standalone ``resource-check`` package and does not depend on Gantry, so it can be installed into other projects.
+The checker is a Python tool built on `tree-sitter <https://tree-sitter.github.io/tree-sitter/>`_. It reads the unexpanded source, so it needs no build, include paths or compile flags. The arms of an ``#if`` in a function body are checked as alternative branches, so a function must be clean in every configuration. An arm under ``#if 0`` is never compiled, and an ``#if 1`` arm is the only one that is. It lives in ``tools/resource_check`` as the standalone ``resource-check`` package and does not depend on Gantry, so it can be installed into other projects.
 
 Usage
 =====

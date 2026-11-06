@@ -329,3 +329,45 @@ def test_else_if_chain_records_a_branch_per_condition():
         b.branch.condition.text for b in cfg.blocks if b.branch is not None
     )
     assert conditions == [b"(a(x))", b"(b(x))"]
+
+
+def test_preprocessor_arms_are_alternatives():
+    cfg = _cfg_of("""
+        int f(int x) {
+            before();
+        #if A
+            first();
+        #elif B
+            second();
+        #else
+            third();
+        #endif
+            after();
+            return 0;
+        }
+    """)
+    before = _block_calling(cfg, b"before()")
+    arms = [_block_calling(cfg, call) for call in (b"first()", b"second()", b"third()")]
+    after = _block_calling(cfg, b"after()")
+
+    assert before.successors == arms
+    assert all(arm.successors == [after] for arm in arms)
+
+
+def test_preprocessor_conditional_without_else_can_skip_its_arm():
+    cfg = _cfg_of("""
+        int f(int x) {
+            before();
+        #ifdef A
+            return 1;
+        #endif
+            after();
+            return 0;
+        }
+    """)
+    before = _block_calling(cfg, b"before()")
+    after = _block_calling(cfg, b"after()")
+    arm = next(block for block in before.successors if block is not after)
+
+    assert after in before.successors
+    assert arm.successors[0].is_return

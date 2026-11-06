@@ -82,7 +82,12 @@ class _CFGBuilder:
     def build_compound(
         self, node: Node, current: BasicBlock | None
     ) -> BasicBlock | None:
-        for statement in node.named_children:
+        return self.build_statements(node.named_children, current)
+
+    def build_statements(
+        self, statements: list[Node], current: BasicBlock | None
+    ) -> BasicBlock | None:
+        for statement in statements:
             current = self.build_stmt(statement, current)
         return current
 
@@ -296,11 +301,57 @@ class _CFGBuilder:
         self.frames.pop()
         return after
 
+    def build_preprocessor_conditional(
+        self, node: Node, current: BasicBlock | None
+    ) -> BasicBlock | None:
+        """Any arm of an `#if` may be the one compiled, so the arms are alternatives, and a missing `#else` is empty.
+
+        An arm whose condition is a literal false is never compiled, and one whose condition is a literal true is the
+        only one that is.
+        """
+        if current is None and not contains_label(node):
+            return None
+        if current is None:
+            current = self.new_block()
+        exits = []
+        arm = node
+        while arm is not None:
+            condition = arm.child_by_field_name("condition")
+            if not _always_false(condition):
+                arm_entry = self.new_block()
+                self.add_edge(current, arm_entry)
+                exits.append(self.build_statements(_arm_statements(arm), arm_entry))
+            if _always_true(condition):
+                break
+            alternative = arm.child_by_field_name("alternative")
+            if alternative is None and arm.type != "preproc_else":
+                exits.append(current)
+            arm = alternative
+
+        join = None
+        for arm_exit in exits:
+            if arm_exit is not None:
+                join = join or self.new_block()
+                self.add_edge(arm_exit, join)
+        return join
+
+
+def _arm_statements(arm: Node) -> list[Node]:
+    directive = {
+        arm.child_by_field_name(field) for field in ("name", "condition", "alternative")
+    }
+    return [child for child in arm.named_children if child not in directive]
+
 
 def _always_true(condition: Node | None) -> bool:
     """A `while (1)` or `while (true)` loop is left only by break, return or goto, like `for (;;)`."""
     condition = strip_parentheses(condition)
     return condition is not None and text(condition) in ("1", "true")
+
+
+def _always_false(condition: Node | None) -> bool:
+    condition = strip_parentheses(condition)
+    return condition is not None and text(condition) in ("0", "false")
 
 
 _STMT_HANDLERS = {
@@ -315,6 +366,8 @@ _STMT_HANDLERS = {
     "do_statement": _CFGBuilder.build_do,
     "for_statement": _CFGBuilder.build_for,
     "switch_statement": _CFGBuilder.build_switch,
+    "preproc_if": _CFGBuilder.build_preprocessor_conditional,
+    "preproc_ifdef": _CFGBuilder.build_preprocessor_conditional,
 }
 
 
