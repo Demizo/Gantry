@@ -67,7 +67,8 @@ typedef int (*apply_fn)(struct protocol_session* session, const struct stow_msg_
 //* Static Function Declarations
 //**********************************************************
 
-static uint8_t answer(struct stow_session* base, const struct net_buf* rx, struct stow_msg_writer* writer);
+static void handle_message(struct stow_session* base, const struct net_buf* rx);
+static void answer(struct protocol_session* session, const struct net_buf* rx, struct stow_msg_writer* writer);
 static void dispatch_request(
     struct protocol_session* session, struct stow_msg_reader* reader, const struct stow_msg* req,
     struct stow_msg_writer* writer);
@@ -135,7 +136,7 @@ static const struct stow_runtime_role server_role = {
     .opened = check_responses_fit,
 #endif
     .closed = close_session,
-    .answer = answer,
+    .receive = handle_message,
     .work = change_roles,
     .update = handle_update,
 };
@@ -157,27 +158,47 @@ SYS_INIT(start_server, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
 //**********************************************************
 
 /**
+ * @brief Answer a received message
+ *
+ * @param base Session the message arrived on
+ * @param rx The message
+ */
+static void handle_message(struct stow_session* base, const struct net_buf* rx)
+{
+    struct stow_outgoing out;
+    int ret = stow_outgoing_begin(&out, base->transport, base->id, 0U);
+    if (ret != SUCCESS)
+    {
+        LOG_ERR("No response buffer for session %u (%d)", base->id, ret);
+        return;
+    }
+    answer(CONTAINER_OF(base, struct protocol_session, base), rx, &out.writer);
+    ret = stow_outgoing_send(&out);
+    if (ret != SUCCESS)
+    {
+        LOG_WRN("Dropped the response to session %u (%d)", base->id, ret);
+    }
+}
+
+/**
  * @brief Write the response or Error that a received message earns
  *
  * @details A message that is not a request earns an Error that carries its tag, if it has one.
  *
- * @param base Session the message arrived on
+ * @param session Session the message arrived on
  * @param rx The message
  * @param writer Writer of the answer
- *
- * @return Tag of the answer
  */
-static uint8_t answer(struct stow_session* base, const struct net_buf* rx, struct stow_msg_writer* writer)
+static void answer(struct protocol_session* session, const struct net_buf* rx, struct stow_msg_writer* writer)
 {
-    struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
     uint32_t code = STOW_MSG_ABSENT;
     uint8_t tag = STOW_TAG_NONE;
     (void)stow_msg_peek(rx->data, rx->len, &code, &tag);
     if (code != STOW_MSG_ABSENT && !stow_msg_is_request(code))
     {
-        LOG_WRN("Message %u for session %u is not a request", code, base->id);
+        LOG_WRN("Message %u for session %u is not a request", code, session->base.id);
         reply_error(writer, tag, (tag == STOW_TAG_NONE) ? -EBADMSG : -EPROTO, STOW_MSG_ABSENT, STOW_MSG_ABSENT);
-        return tag;
+        return;
     }
 
     struct stow_msg_reader reader;
@@ -189,10 +210,9 @@ static uint8_t answer(struct stow_session* base, const struct net_buf* rx, struc
     }
     else
     {
-        LOG_WRN("Request decode failed for session %u (%d)", base->id, ret);
+        LOG_WRN("Request decode failed for session %u (%d)", session->base.id, ret);
         reply_error(writer, req.tag, ret, req.error.item, STOW_MSG_ABSENT);
     }
-    return req.tag;
 }
 
 static void dispatch_request(
@@ -480,33 +500,31 @@ static int resolve_item(const struct stow_msg_items* items, struct stow_msg_entr
 /**
  * @brief Assert that the Hello Response and every item's description fit a session's transport
  *
- * @details Writes into a scratch buffer from the transport's pool, and skips the check when none is free.
+ * @details Writes into an outgoing message that is dropped, and skips the check when no buffer is free.
  *
  * @param base Session whose transport is checked
  */
 static void check_responses_fit(struct stow_session* base)
 {
     struct protocol_session* session = CONTAINER_OF(base, struct protocol_session, base);
-    struct net_buf* buf = NULL;
-    size_t budget = 0;
-    if (stow_transport_alloc(base->transport, 0U, &buf, &budget) != SUCCESS)
+    struct stow_outgoing out;
+    if (stow_outgoing_begin(&out, base->transport, base->id, 0U) != SUCCESS)
     {
         LOG_WRN("Skipped the response check for session %u, no buffer free", base->id);
         return;
     }
 
-    struct stow_msg_writer writer;
-    stow_msg_writer_init(&writer, net_buf_tail(buf), budget);
-    int ret = write_hello(session, &writer, STOW_TAG_MAX);
+    int ret = write_hello(session, &out.writer, STOW_TAG_MAX);
     ASSERT(ret == SUCCESS, "The Hello Response does not fit this transport (%d)", ret);
     for (uint32_t id = 0; id < STOW_ID_COUNT; id++)
     {
-        (void)stow_msg_write(&writer, &(struct stow_msg){ .code = STOW_MSG_DESCRIBE_RESPONSE, .tag = STOW_TAG_MAX });
-        ret = stow_msg_put_description(&writer, &g_stow_const_metadata[id]);
+        (void)stow_msg_write(
+            &out.writer, &(struct stow_msg){ .code = STOW_MSG_DESCRIBE_RESPONSE, .tag = STOW_TAG_MAX });
+        ret = stow_msg_put_description(&out.writer, &g_stow_const_metadata[id]);
         ASSERT(
             ret == SUCCESS, "Item %u's description does not fit a Describe Response on this transport (%d)", id, ret);
     }
-    net_buf_unref(buf);
+    stow_outgoing_drop(&out);
 }
 #endif
 
@@ -574,28 +592,15 @@ static void handle_update(struct stow_session* base, event_t* event)
 
 static void emit_update(struct protocol_session* session, enum stow_item_id id, data_value_t value)
 {
-    struct net_buf* buf = NULL;
-    size_t budget = 0;
-    int ret = stow_transport_alloc(session->base.transport, 0U, &buf, &budget);
+    struct stow_outgoing out;
+    int ret = stow_outgoing_begin(&out, session->base.transport, session->base.id, 0U);
     if (ret == SUCCESS)
     {
-        struct stow_msg_writer writer;
-        stow_msg_writer_init(&writer, net_buf_tail(buf), budget);
-        (void)stow_msg_write(&writer, &(struct stow_msg){ .code = STOW_MSG_UPDATE, .tag = STOW_TAG_NONE, .count = 1 });
+        (void)stow_msg_write(
+            &out.writer, &(struct stow_msg){ .code = STOW_MSG_UPDATE, .tag = STOW_TAG_NONE, .count = 1 });
         const struct stow_msg_entry entry = { .id = id, .codec = g_stow_const_metadata[id].interface, .value = value };
-        (void)stow_msg_put_entry(&writer, &entry);
-
-        size_t len = 0;
-        ret = stow_msg_finish(&writer, &len);
-        if (ret == SUCCESS)
-        {
-            net_buf_add(buf, len);
-            ret = stow_transport_send(session->base.transport, session->base.id, buf);
-        }
-        else
-        {
-            net_buf_unref(buf);
-        }
+        (void)stow_msg_put_entry(&out.writer, &entry);
+        ret = stow_outgoing_send(&out);
     }
     if (ret != SUCCESS)
     {

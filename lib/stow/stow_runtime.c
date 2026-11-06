@@ -18,7 +18,6 @@
 #include <gantry/error.h>
 #include <gantry/event.h>
 #include <gantry/ownership.h>
-#include <gantry/stow/stow_msg.h>
 #include <gantry/stow/stow_runtime.h>
 #include <gantry/stow/stow_transport.h>
 #include <stdbool.h>
@@ -81,7 +80,6 @@ static void handle_signals(struct stow_runtime* runtime);
 static struct net_buf* take_buf(struct stow_runtime_entry* entry);
 static void release_buf(struct net_buf* buf);
 static event_t* take_event(struct stow_runtime_entry* entry);
-static void reply(struct stow_runtime* runtime, struct stow_session* session, const struct net_buf* msg);
 static void deliver(struct stow_runtime* runtime, const struct stow_runtime_entry* entry, struct net_buf* buf);
 static void deliver_update(struct stow_runtime* runtime, event_t* event);
 static bool handle_next_entry(struct stow_runtime* runtime);
@@ -304,47 +302,6 @@ static event_t* take_event(struct stow_runtime_entry* entry)
     return event;
 }
 
-static void reply(struct stow_runtime* runtime, struct stow_session* session, const struct net_buf* msg)
-{
-    struct net_buf* buf = NULL;
-    size_t budget = 0;
-    int ret = stow_transport_alloc(session->transport, 0U, &buf, &budget);
-    if (ret != SUCCESS)
-    {
-        LOG_ERR("No response buffer for session %u (%d)", session->id, ret);
-        return;
-    }
-    struct stow_msg_writer writer;
-    stow_msg_writer_init(&writer, net_buf_tail(buf), budget);
-    uint8_t tag = runtime->role->answer(session, msg, &writer);
-
-    size_t len = 0;
-    ret = stow_msg_finish(&writer, &len);
-    if (ret != SUCCESS)
-    {
-        const struct stow_msg error = {
-            .code = STOW_MSG_ERROR,
-            .tag = tag,
-            .error = { ret, STOW_MSG_ABSENT, STOW_MSG_ABSENT },
-        };
-        (void)stow_msg_write(&writer, &error);
-        ret = stow_msg_finish(&writer, &len);
-    }
-    if (ret != SUCCESS)
-    {
-        LOG_ERR("Transport buffers cannot hold an Error, dropping the response");
-        net_buf_unref(buf);
-        return;
-    }
-
-    net_buf_add(buf, len);
-    ret = stow_transport_send(session->transport, session->id, buf);
-    if (ret != SUCCESS)
-    {
-        LOG_WRN("Dropped a message to session %u (%d)", session->id, ret);
-    }
-}
-
 /**
  * @brief Hand a message or work to the role, unless its session closed since it was queued
  */
@@ -360,18 +317,13 @@ static void deliver(struct stow_runtime* runtime, const struct stow_runtime_entr
         return;
     }
 
-    const struct stow_runtime_role* role = runtime->role;
     if (entry->kind == STOW_RUNTIME_WORK)
     {
-        role->work(session, entry->arg, buf);
-    }
-    else if (role->answer != NULL)
-    {
-        reply(runtime, session, buf);
+        runtime->role->work(session, entry->arg, buf);
     }
     else
     {
-        role->receive(session, buf);
+        runtime->role->receive(session, buf);
     }
 }
 
@@ -524,9 +476,6 @@ void z_stow_runtime_receive(
 
 int stow_runtime_start(struct stow_runtime* runtime)
 {
-    const struct stow_runtime_role* role = runtime->role;
-    ASSERT((role->answer == NULL) != (role->receive == NULL), "A role sets exactly one of answer and receive");
-
     k_spinlock_key_t key = k_spin_lock(&runtime->lock);
     bool started = runtime->started;
     runtime->started = true;

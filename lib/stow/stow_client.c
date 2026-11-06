@@ -155,17 +155,15 @@ static int encode_request(
     struct stow_client_peer* peer, struct stow_transport* transport, uint8_t tag, const struct request* req,
     struct net_buf** buf_out)
 {
-    struct net_buf* buf = NULL;
-    size_t budget = 0;
-    int ret = stow_transport_alloc(transport, peer->info.max_message, &buf, &budget);
+    struct stow_outgoing out;
+    int ret = stow_outgoing_begin(&out, transport, peer->session.id, peer->info.max_message);
     if (ret != SUCCESS)
     {
         return ret;
     }
 
-    struct stow_msg_writer writer;
-    stow_msg_writer_init(&writer, net_buf_tail(buf), budget);
-    (void)stow_msg_write(&writer, &(struct stow_msg){ .code = req->code, .tag = tag, .count = (uint16_t)req->count });
+    (void)stow_msg_write(
+        &out.writer, &(struct stow_msg){ .code = req->code, .tag = tag, .count = (uint16_t)req->count });
     for (size_t i = 0; i < req->count; i++)
     {
         const struct stow_msg_entry entry = {
@@ -173,19 +171,10 @@ static int encode_request(
             .codec = peer_item(peer, req->ids[i])->interface,
             .value = (req->values != NULL) ? req->values[i] : (data_value_t){ 0 },
         };
-        (void)stow_msg_put_entry(&writer, &entry);
+        (void)stow_msg_put_entry(&out.writer, &entry);
     }
-
-    size_t len = 0;
-    ret = stow_msg_finish(&writer, &len);
-    if (ret != SUCCESS)
-    {
-        net_buf_unref(buf);
-        return (ret == -E2BIG) ? -EMSGSIZE : ret;
-    }
-    net_buf_add(buf, len);
-    *buf_out = buf;
-    return SUCCESS;
+    ret = stow_outgoing_finish(&out, buf_out);
+    return (ret == -E2BIG) ? -EMSGSIZE : ret;
 }
 
 /**

@@ -43,34 +43,20 @@ static void reply_error(struct stow_mux* mux, int err, uint8_t tag);
  */
 static void reply_error(struct stow_mux* mux, int err, uint8_t tag)
 {
-    struct stow_transport* transport = mux->transport;
-    struct net_buf* buf = NULL;
-    size_t budget = 0;
-    if (stow_transport_alloc(transport, 0U, &buf, &budget) != SUCCESS)
+    struct stow_outgoing out;
+    if (stow_outgoing_begin(&out, mux->transport, mux->session_id, 0U) != SUCCESS)
     {
         LOG_WRN("Dropped a request for session %u that has no server", mux->session_id);
         return;
     }
 
-    struct stow_msg_writer writer;
-    stow_msg_writer_init(&writer, net_buf_tail(buf), budget);
     const struct stow_msg error = {
         .code = STOW_MSG_ERROR,
         .tag = tag,
         .error = { err, STOW_MSG_ABSENT, STOW_MSG_ABSENT },
     };
-    (void)stow_msg_write(&writer, &error);
-    size_t len = 0;
-    int ret = stow_msg_finish(&writer, &len);
-    if (ret == SUCCESS)
-    {
-        net_buf_add(buf, len);
-        ret = stow_transport_send(transport, mux->session_id, buf);
-    }
-    else
-    {
-        net_buf_unref(buf);
-    }
+    (void)stow_msg_write(&out.writer, &error);
+    int ret = stow_outgoing_send(&out);
     if (ret != SUCCESS)
     {
         LOG_WRN("Dropped the answer to a request for session %u that has no server (%d)", mux->session_id, ret);

@@ -19,7 +19,6 @@
 #pragma once
 
 #include <gantry/event.h>
-#include <gantry/stow/stow_msg.h>
 #include <gantry/stow/stow_transport.h>
 #include <gantry/stow/types/stow_types.h>
 #include <stdbool.h>
@@ -65,10 +64,9 @@ struct stow_session
  * @brief What an instance does with its sessions
  *
  * @details Handlers run on the instance's thread, except @ref stow_runtime_role.accept and
- * @ref stow_runtime_role.freed. A role sets exactly one of @ref stow_runtime_role.answer and
- * @ref stow_runtime_role.receive, and sets @ref stow_runtime_role.work or @ref stow_runtime_role.update when it posts
- * or broadcasts; any other handler may be NULL. Buffers and events handed to a handler are borrowed, and the runtime
- * releases them when it returns.
+ * @ref stow_runtime_role.freed. A role sets @ref stow_runtime_role.receive, and sets @ref stow_runtime_role.work or
+ * @ref stow_runtime_role.update when it posts or broadcasts; any other handler may be NULL. Buffers and events handed
+ * to a handler are borrowed, and the runtime releases them when it returns.
  */
 struct stow_runtime_role
 {
@@ -98,21 +96,7 @@ struct stow_runtime_role
     void (*closed)(struct stow_session* session);
 
     /**
-     * @brief Answer a message
-     *
-     * @details The runtime finishes and sends the answer, or an Error with the returned tag when the answer cannot be
-     * finished.
-     *
-     * @param session Session the message arrived on
-     * @param msg The message
-     * @param reply Writer of the answer
-     *
-     * @return Tag of the answer
-     */
-    uint8_t (*answer)(struct stow_session* session, const struct net_buf* msg, struct stow_msg_writer* reply);
-
-    /**
-     * @brief Handle a message that gets no answer from the runtime
+     * @brief Handle a message
      *
      * @param session Session the message arrived on
      * @param msg The message

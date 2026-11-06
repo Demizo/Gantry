@@ -86,36 +86,31 @@ static int send_verify_request(struct stow_client_peer* peer, enum stow_message_
         return -EAGAIN;
     }
 
-    struct net_buf* buf = NULL;
-    size_t budget = 0;
-    int ret = stow_transport_alloc(peer->session.transport, peer->info.max_message, &buf, &budget);
+    struct stow_outgoing out;
+    int ret = stow_outgoing_begin(&out, peer->session.transport, peer->session.id, peer->info.max_message);
     if (ret != SUCCESS)
     {
         (void)z_stow_client_slot_cancel(peer, slot, slot->seq);
         return ret;
     }
 
-    struct stow_msg_writer writer;
-    stow_msg_writer_init(&writer, net_buf_tail(buf), budget);
     bool describe = (code == STOW_MSG_DESCRIBE);
     const struct stow_msg msg = { .code = code,
                                   .tag = slot->tag,
                                   .describe = { .start = start_id, .named = describe } };
-    (void)stow_msg_write(&writer, &msg);
+    (void)stow_msg_write(&out.writer, &msg);
     if (describe)
     {
-        put_names(peer, &writer);
+        put_names(peer, &out.writer);
     }
 
-    size_t len = 0;
-    ret = stow_msg_finish(&writer, &len);
+    struct net_buf* buf = NULL;
+    ret = stow_outgoing_finish(&out, &buf);
     if (ret != SUCCESS)
     {
-        net_buf_unref(buf);
         (void)z_stow_client_slot_cancel(peer, slot, slot->seq);
         return ret;
     }
-    net_buf_add(buf, len);
     return z_stow_client_slot_send(peer, slot, buf);
 }
 

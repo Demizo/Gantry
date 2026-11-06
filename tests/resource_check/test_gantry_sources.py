@@ -66,13 +66,13 @@ def test_dropping_a_hand_off_to_the_caller_is_reported(tmp_path, library_annotat
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_client.c",
-        "*buf_out = buf;",
+        LIB / "cobs_framer.c",
+        "*output = out;",
         "",
     )
 
     assert any(
-        "'buf'" in finding.text and "not released" in finding.text
+        "'out'" in finding.text and "not released" in finding.text
         for finding in findings
     )
 
@@ -220,29 +220,31 @@ def test_an_event_left_unreleased_on_one_path_is_reported(
     assert any("'copy_event'" in f.text and "not released" in f.text for f in findings)
 
 
-def test_sending_a_response_twice_is_reported(tmp_path, library_annotations):
-    send = "stow_transport_send(session->transport, session->id, buf);"
+def test_sending_an_outgoing_message_twice_is_reported(tmp_path, library_annotations):
+    send = "ret = stow_outgoing_send(&out);"
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_runtime.c",
-        f"\n    ret = {send}",
-        f"\n    (void){send}\n    ret = {send}",
+        LIB / "stow" / "stow_protocol.c",
+        f"&out.writer);\n    {send}",
+        f"&out.writer);\n    (void)stow_outgoing_send(&out);\n    {send}",
     )
 
-    assert any("'buf' released twice" in f.text for f in findings)
+    assert any("'out' released twice" in f.text for f in findings)
 
 
-def test_a_response_neither_sent_nor_dropped_is_reported(tmp_path, library_annotations):
+def test_an_outgoing_message_neither_sent_nor_dropped_is_reported(
+    tmp_path, library_annotations
+):
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_runtime.c",
-        'dropping the response");\n        net_buf_unref(buf);',
-        'dropping the response");',
+        LIB / "stow" / "stow_protocol.c",
+        "stow_outgoing_drop(&out);",
+        "",
     )
 
-    assert any("'buf'" in f.text and "not released" in f.text for f in findings)
+    assert any("'out'" in f.text and "not released" in f.text for f in findings)
 
 
 def test_keeping_a_borrowed_buffer_is_reported(tmp_path, library_annotations):

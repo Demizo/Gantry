@@ -17,12 +17,11 @@
 #pragma once
 
 #include <gantry/error.h>
+#include <gantry/stow/stow_msg.h>
 #include <gantry/stow/types/stow_types.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <sys/errno.h>
 #include <zephyr/net_buf.h>
-#include <zephyr/sys/__assert.h>
 
 /**
  * @addtogroup stow_protocol
@@ -58,6 +57,22 @@ struct stow_transport
     struct net_buf_pool* pool; /**< Fixed-size pool that outgoing messages are allocated from */
     size_t headroom;           /**< Bytes reserved at the head of each outgoing message */
     size_t tailroom;           /**< Bytes reserved at the tail of each outgoing message */
+};
+
+/**
+ * @brief A Stow message on its way to a transport: a buffer from the transport's pool and the codec writer filling it
+ *
+ * @details Begin it with @ref stow_outgoing_begin, write it through @ref stow_outgoing.writer, then hand it on with
+ * @ref stow_outgoing_send, @ref stow_outgoing_finish or @ref stow_outgoing_drop.
+ */
+struct stow_outgoing
+{
+    struct stow_msg_writer writer; /**< Writes the message with stow_msg_write and the stow_msg_put_* functions */
+    /** @cond INTERNAL_HIDDEN */
+    struct net_buf* buf;
+    struct stow_transport* transport;
+    uint32_t session_id;
+    /** @endcond */
 };
 
 /**
@@ -121,40 +136,6 @@ static inline bool stow_transport_usable(const struct stow_transport* transport)
 }
 
 /**
- * @brief Allocate an outgoing Stow message and find how many bytes it may hold
- *
- * @param transport The transport the message is for
- * @param limit Largest message the receiver accepts, or 0 for no limit beyond the buffer
- * @param[out] buf_out The message, with the transport's headroom reserved; write at its tail
- * @param[out] budget_out Bytes the message may use
- *
- * @return SUCCESS when the message is allocated
- * @return -EBUSY when the transport has no free buffer
- * @acquires net_buf buf_out on-success
- */
-static inline int stow_transport_alloc(
-    const struct stow_transport* transport, uint32_t limit, struct net_buf** buf_out, size_t* budget_out)
-{
-    struct net_buf* buf = net_buf_alloc(transport->pool, K_NO_WAIT);
-    if (buf == NULL)
-    {
-        return -EBUSY;
-    }
-    __ASSERT(
-        transport->headroom + transport->tailroom <= buf->size, "Bind only a transport stow_transport_usable accepts");
-    net_buf_reserve(buf, transport->headroom);
-
-    size_t budget = net_buf_tailroom(buf) - transport->tailroom;
-    if (limit != 0U && limit < budget)
-    {
-        budget = limit;
-    }
-    *buf_out = buf;
-    *budget_out = budget;
-    return SUCCESS;
-}
-
-/**
  * @brief Send one complete Stow message, dropping it when the transport refuses it
  *
  * @param transport The transport to send on
@@ -173,6 +154,58 @@ static inline int stow_transport_send(struct stow_transport* transport, uint32_t
     }
     return ret;
 }
+
+/**
+ * @brief Begin an outgoing message
+ *
+ * @details The writer's budget is the buffer's room after the transport's headroom and tailroom, capped at @p limit.
+ *
+ * @param[out] out The message
+ * @param transport The transport the message is for
+ * @param session_id Session the message belongs to
+ * @param limit Largest message the receiver accepts, or 0 for no limit beyond the buffer
+ *
+ * @return SUCCESS when the message is begun
+ * @return -EBUSY when the transport has no free buffer
+ * @acquires stow_outgoing out on-success
+ */
+int stow_outgoing_begin(
+    struct stow_outgoing* out, struct stow_transport* transport, uint32_t session_id, uint32_t limit);
+
+/**
+ * @brief Finish an outgoing message and hand it to its transport
+ *
+ * @details A response that does not fit is sent as an Error carrying the response's tag and the error. Any other
+ * message that does not fit is dropped, as is one the transport refuses.
+ *
+ * @param out The message, always consumed
+ *
+ * @return SUCCESS when the transport took the message, otherwise the codec's or the transport's error
+ * @releases stow_outgoing out
+ */
+int stow_outgoing_send(struct stow_outgoing* out);
+
+/**
+ * @brief Finish an outgoing message into a buffer the caller sends later with stow_transport_send()
+ *
+ * @details A response that does not fit becomes an Error, as in @ref stow_outgoing_send.
+ *
+ * @param out The message, always consumed
+ * @param[out] buf_out The finished message
+ *
+ * @return SUCCESS, or the codec's error when the message does not fit
+ * @releases stow_outgoing out
+ * @acquires net_buf buf_out on-success
+ */
+int stow_outgoing_finish(struct stow_outgoing* out, struct net_buf** buf_out);
+
+/**
+ * @brief Drop an outgoing message that will not be sent
+ *
+ * @param out The message
+ * @releases stow_outgoing out
+ */
+void stow_outgoing_drop(struct stow_outgoing* out);
 
 /**
  * @}
