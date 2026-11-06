@@ -14,6 +14,7 @@ from .parser import (
     parse_file,
 )
 from .rules import build_rule_kinds
+from .scopes import analysing
 
 BUNDLED_ANNOTATIONS = Path(__file__).resolve().parent / "bundled"
 
@@ -38,9 +39,10 @@ def check_file(path: Path, annotations: Annotations, parser: Parser) -> list[Fin
             )
         )
     for function_node in iter_function_definitions(tree.root_node):
-        cfg = build_cfg(function_node)
-        for kind in rule_kinds:
-            findings.extend(kind.check(cfg, str(path)))
+        with analysing(function_node):
+            cfg = build_cfg(function_node)
+            for kind in rule_kinds:
+                findings.extend(kind.check(cfg, str(path)))
     return findings
 
 

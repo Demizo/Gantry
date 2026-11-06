@@ -37,7 +37,7 @@ int leak_result_variable_incremented_before_test(void)
     return 0;
 }
 
-int leak_result_variable_redeclared_before_test(void)
+int clean_result_variable_shadowed_before_test(void)
 {
     void* buf = NULL;
     int ret = MEM_ALLOC(4, &buf);
@@ -46,7 +46,7 @@ int leak_result_variable_redeclared_before_test(void)
     }
     if (ret != SUCCESS)
     {
-        return ret; // LEAK: buf
+        return ret;
     }
     MEM_UNREF(&buf);
     return 0;

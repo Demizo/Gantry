@@ -145,6 +145,8 @@ A second release and a use after release are only reported when every path to th
 
 Assigning a value other than an acquire's result over an identifier that still holds a resource is not reported.
 
+A local declared in more than one arm of an ``#if`` is a different identifier in each arm; declare it once before the ``#if`` and assign it in each arm.
+
 A failed acquire is recognised only where an ``if`` tests its result. A retry tested by a loop condition, such as ``while ((buf = net_buf_alloc(pool, K_NO_WAIT)) == NULL)`` or a ``do``/``while`` loop, is reported as acquired while held; test the result with ``if`` instead.
 
 See :ref:`mem-leak-detection` for the memory rules.

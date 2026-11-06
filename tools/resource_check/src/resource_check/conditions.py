@@ -3,7 +3,6 @@ from collections.abc import Callable
 from tree_sitter import Node
 
 from .ast_nodes import (
-    declarator_identifier,
     is_assignment,
     iter_nodes,
     result_identifier,
@@ -13,6 +12,7 @@ from .ast_nodes import (
 )
 from .cfg import CFG, BasicBlock
 from .dataflow import Edge, Event, EventsOf, FailureEdges, Key, affects
+from .scopes import Name, name_of
 
 Subject = Callable[[Node], bool]
 
@@ -77,18 +77,6 @@ def _failing_arm(condition: Node | None, is_subject: Subject, mode: str) -> str 
     return None
 
 
-def _declared_names(function: Node) -> set[str]:
-    names = set()
-    for node in iter_nodes(function):
-        if node.type not in ("declaration", "parameter_declaration"):
-            continue
-        for declarator in node.children_by_field_name("declarator"):
-            identifier = declarator_identifier(declarator)
-            if identifier is not None:
-                names.add(text(identifier))
-    return names
-
-
 def _is_write(identifier: Node) -> bool:
     node = identifier
     while node.parent is not None and node.parent.type == "parenthesized_expression":
@@ -103,7 +91,16 @@ def _is_write(identifier: Node) -> bool:
     return parent.type in _WRITE_PARENTS
 
 
-def _address_escapes(function: Node, name: str, after: int) -> bool:
+def _is_name(node: Node | None, name: Name) -> bool:
+    return (
+        node is not None
+        and node.type == "identifier"
+        and text(node) == name.text
+        and name_of(node) == name
+    )
+
+
+def _address_escapes(function: Node, name: Name, after: int) -> bool:
     """Whether a pointer to `name` may be held somewhere that could change it before the test.
 
     Passing `&name` straight to a call after the test cannot affect it, unless a loop (or goto) lets the callee's
@@ -117,8 +114,7 @@ def _address_escapes(function: Node, name: str, after: int) -> bool:
             or text(node.child_by_field_name("operator")) != "&"
         ):
             continue
-        argument = strip_parentheses(node.child_by_field_name("argument"))
-        if argument is None or argument.type != "identifier" or text(argument) != name:
+        if not _is_name(strip_parentheses(node.child_by_field_name("argument")), name):
             continue
         is_call_argument = (
             node.parent is not None and node.parent.type == "argument_list"
@@ -128,12 +124,9 @@ def _address_escapes(function: Node, name: str, after: int) -> bool:
     return False
 
 
-def _written_between(function: Node, name: str, start: int, end: int) -> bool:
+def _written_between(function: Node, name: Name, start: int, end: int) -> bool:
     return any(
-        node.type == "identifier"
-        and text(node) == name
-        and start <= node.start_byte < end
-        and _is_write(node)
+        start <= node.start_byte < end and _is_name(node, name) and _is_write(node)
         for node in iter_nodes(function)
     )
 
@@ -142,7 +135,7 @@ def _contains(outer: Node, inner: Node) -> bool:
     return outer.start_byte <= inner.start_byte and inner.end_byte <= outer.end_byte
 
 
-def _result_variable(call: Node) -> tuple[str, Node | None] | None:
+def _result_variable(call: Node) -> tuple[Name, Node | None] | None:
     identifier = result_identifier(call)
     if identifier is None:
         return None
@@ -150,7 +143,7 @@ def _result_variable(call: Node) -> tuple[str, Node | None] | None:
     parent = value_node(call).parent
     if parent.type == "init_declarator" and parent.parent is not None:
         scope = parent.parent.parent
-    return text(identifier), scope
+    return name_of(identifier), scope
 
 
 def _subject_of(call: Node, condition: Node, function: Node) -> Subject | None:
@@ -174,7 +167,7 @@ def _subject_of(call: Node, condition: Node, function: Node) -> Subject | None:
     stable = (
         call.end_byte <= condition.start_byte
         and (scope is None or _contains(scope, condition))
-        and name in _declared_names(function)
+        and name.is_declared
         and not _address_escapes(function, name, condition.end_byte)
         and not _written_between(function, name, call.end_byte, condition.end_byte)
     )
@@ -182,9 +175,7 @@ def _subject_of(call: Node, condition: Node, function: Node) -> Subject | None:
         return None
 
     def is_result(node: Node | None) -> bool:
-        return is_call_value(node) or (
-            node is not None and node.type == "identifier" and text(node) == name
-        )
+        return is_call_value(node) or _is_name(node, name)
 
     return is_result
 
@@ -227,14 +218,12 @@ def find_failure_edges(cfg: CFG, key: Key, events_of: EventsOf) -> FailureEdges:
     return edges
 
 
-def find_null_edges(cfg: CFG, parameter: str) -> set[Edge]:
+def find_null_edges(cfg: CFG, parameter: Name) -> set[Edge]:
     """Edges on the arm where `parameter`, still as the caller passed it, was tested equal to NULL."""
     body_start = cfg.function.child_by_field_name("body").start_byte
 
     def is_parameter(node: Node | None) -> bool:
-        return (
-            node is not None and node.type == "identifier" and text(node) == parameter
-        )
+        return _is_name(node, parameter)
 
     edges: set[Edge] = set()
     for block in cfg.blocks:

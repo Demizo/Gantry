@@ -12,14 +12,15 @@ from .ast_nodes import (
     uncast_identifier,
 )
 from .dataflow import Event, EventsOf
+from .scopes import Name, name_of, parameter_identifiers
 
 
 @dataclass(frozen=True)
 class Contract:
     """A definition's own tags, with each parameter target named as the definition names it."""
 
-    acquires: dict[str, Tag]
-    releases: dict[str, Tag]
+    acquires: dict[Name, Tag]
+    releases: dict[Name, Tag]
     returns: Tag | None = None
 
     @property
@@ -33,16 +34,16 @@ def contract_of(function: Node, annotations: Annotations) -> Contract:
     spec = annotations.get(declaration.name) if declaration is not None else None
     if spec is None:
         return Contract({}, {})
-    params = declaration.params
-    targets: dict[str, dict[str, Tag]] = {"acquires": {}, "releases": {}}
+    params = parameter_identifiers(function)
+    targets: dict[str, dict[Name, Tag]] = {"acquires": {}, "releases": {}}
     returns = None
     for tag in spec.tags:
         if tag.target == RETURN_TARGET:
             returns = tag
             continue
         index = spec.arg_index(tag.target)
-        if index is not None and index < len(params):
-            targets[tag.kind][params[index]] = tag
+        if index is not None and index < len(params) and params[index] is not None:
+            targets[tag.kind][name_of(params[index])] = tag
     return Contract(targets["acquires"], targets["releases"], returns)
 
 
@@ -57,7 +58,7 @@ def hand_off_events(contract: Contract, events_of: EventsOf, node: Node) -> list
         ]
     if is_assignment(node):
         target = dereferenced_root(node.child_by_field_name("left"))
-        tag = contract.acquires.get(text(target)) if target is not None else None
+        tag = contract.acquires.get(name_of(target)) if target is not None else None
         value = uncast_identifier(node.child_by_field_name("right"))
     elif node.type == "return_statement":
         tag = contract.returns
@@ -68,7 +69,7 @@ def hand_off_events(contract: Contract, events_of: EventsOf, node: Node) -> list
         return []
     if tag is None or value is None:
         return []
-    return [Event("release", text(value), tag.resource_class, node, tag.condition)]
+    return [Event("release", name_of(value), tag.resource_class, node, tag.condition)]
 
 
 def passes_through(

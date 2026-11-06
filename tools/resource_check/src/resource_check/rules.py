@@ -35,6 +35,7 @@ from .dataflow import (
     find_unmatched_exits,
 )
 from .findings import Finding
+from .scopes import Name, name_of, remembered
 
 
 class RuleKind(Protocol):
@@ -61,6 +62,13 @@ def callee_spec(annotations: Annotations, call_node: Node) -> Spec | None:
 
 
 def call_events(annotations: Annotations, call_node: Node) -> list[Event]:
+    return remembered(
+        (call_events, id(annotations), call_node),
+        partial(_call_events, annotations, call_node),
+    )
+
+
+def _call_events(annotations: Annotations, call_node: Node) -> list[Event]:
     if call_node.type != "call_expression":
         return []
     spec = callee_spec(annotations, call_node)
@@ -74,7 +82,7 @@ def call_events(annotations: Annotations, call_node: Node) -> list[Event]:
                 events.append(
                     Event(
                         kind,
-                        text(identifier),
+                        name_of(identifier),
                         tag.resource_class,
                         call_node,
                         tag.condition,
@@ -200,7 +208,7 @@ class LeakRuleKind:
                         file=file_path,
                         line=leak_line,
                         text=(
-                            f"[{file_path}:{leak_line}] ERROR: Variable '{key.identifier}' "
+                            f"[{file_path}:{leak_line}] ERROR: Variable '{key.identifier.text}' "
                             f"allocated/referenced on line {line(start_call)} was not released. "
                             f"Leaked at line {leak_line}"
                         ),
@@ -300,7 +308,7 @@ class AcquiredWhileHeldRuleKind:
                     file=file_path,
                     line=call_line,
                     text=(
-                        f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier}' acquired at line "
+                        f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier.text}' acquired at line "
                         f"{call_line} while it may still hold the resource acquired on line {origin_line}"
                     ),
                 )
@@ -319,15 +327,15 @@ def _released_finding(file_path: str, call_line: int, key: Key, problem: str):
         file=file_path,
         line=call_line,
         text=(
-            f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier}' "
+            f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier.text}' "
             f"{problem} at line {call_line}"
         ),
     )
 
 
-def _argument_identifiers(call_node: Node) -> set[str]:
+def _argument_identifiers(call_node: Node) -> set[Name]:
     return {
-        text(identifier)
+        name_of(identifier)
         for arg in call_args(call_node)
         if (identifier := unwrap_identifier_reference(arg)) is not None
     }

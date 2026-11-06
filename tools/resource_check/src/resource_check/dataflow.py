@@ -5,19 +5,20 @@ from typing import Literal, NamedTuple
 from tree_sitter import Node
 
 from .annotations import ANY_CLASS
-from .ast_nodes import find_calls, is_assignment, text, written_identifier
+from .ast_nodes import find_calls, is_assignment, written_identifier
 from .cfg import CFG, BasicBlock
+from .scopes import Name, name_of
 
 
 class Key(NamedTuple):
-    identifier: str
+    identifier: Name
     resource_class: str
 
 
 @dataclass(frozen=True)
 class Event:
     kind: Literal["acquire", "release"]
-    identifier: str
+    identifier: Name
     resource_class: str
     call: Node
     condition: str | None = None
@@ -34,6 +35,11 @@ def affects(event: Event, key: Key) -> bool:
         return event.resource_class in (resource_class, ANY_CLASS)
     # A `*` key comes from a release of any class, so an acquire of any class ends it.
     return resource_class in (event.resource_class, ANY_CLASS)
+
+
+def _writes(node: Node, name: Name) -> bool:
+    written = written_identifier(node)
+    return written is not None and name_of(written) == name
 
 
 def _receives_acquire(write: Node, key: Key, events_of: EventsOf) -> bool:
@@ -61,7 +67,7 @@ def _transfer(
     for node in nodes:
         if (
             on_write is not None
-            and text(written_identifier(node)) == key.identifier
+            and _writes(node, key.identifier)
             and not (is_assignment(node) and _receives_acquire(node, key, events_of))
         ):
             fact = on_write

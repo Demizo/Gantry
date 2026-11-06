@@ -138,3 +138,18 @@ int released_in_an_arm_after_a_disabled_one(void)
 #endif
     return 0; // LEAK: block
 }
+
+int declared_in_each_arm(struct net_buf_pool* pool)
+{
+#ifdef CONFIG_A
+    struct net_buf* buf = net_buf_alloc(pool, K_NO_WAIT);
+#else
+    struct net_buf* buf = net_buf_alloc(pool, K_FOREVER);
+#endif
+    if (buf == NULL)
+    {
+        return -ENOMEM; // LEAK: buf
+    }
+    net_buf_unref(buf);
+    return 0; // LEAK: buf
+}
