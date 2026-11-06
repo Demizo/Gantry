@@ -109,8 +109,9 @@ extern volatile mem_trace_info_t g_current_mem_trace;
  * is already 0, so calling @ref mem_ref on the block fails its assert: a block being freed can't be referenced again.
  *
  * @param block The block being freed
+ * @param context The context passed to @ref mem_unref_with
  */
-typedef void (*mem_on_free_t)(void* block);
+typedef void (*mem_on_free_t)(void* block, void* context);
 
 //**********************************************************
 //* Functions
@@ -187,9 +188,10 @@ void mem_unref(void* block);
  *
  * @param[in] block The memory block to be dereferenced, NULL does nothing
  * @param[in] on_free Called with the block when the reference count reaches 0, can be NULL
+ * @param[in] context Passed to @p on_free
  * @releases memory block
  */
-void mem_unref_with(void* block, mem_on_free_t on_free);
+void mem_unref_with(void* block, mem_on_free_t on_free, void* context);
 
 /**
  * @brief Get the number of active memory pools

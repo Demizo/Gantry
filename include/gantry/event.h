@@ -33,8 +33,8 @@
  * dereferencing events when finished. Modules may pass events to other modules via function calls, but it is the
  * receiving module's responsibility to reference count the event if it wishes to retain it.
  *
- * Events may be linked to other events. When an event is referenced or dereferenced all events in the chain have their
- * reference counts updated.
+ * An event may link the next event in a chain, which it holds a reference to. Linking hands that reference to the
+ * event, and freeing the event releases it.
  *
  * @{
  */
@@ -92,7 +92,7 @@ typedef struct
  */
 struct event_t
 {
-    event_t* next_event;      /**< Linked event */
+    event_t* next_event;      /**< Next event in the chain, which this event holds a reference to */
     const event_type_t* type; /**< Event type */
     buffer_t data;            /**< Event data buffer */
 };
@@ -125,7 +125,7 @@ event_t* event_alloc(const event_type_t* type, size_t payload_size);
 #define EVENT_ALLOC(type, payload_size) TRACE_WRAP(event_alloc(type, payload_size))
 
 /**
- * @brief Increment the reference count of an event and all linked events
+ * @brief Increment the reference count of an event
  *
  * @note It is recommended that you always use the EVENT_REF macro which calls this function with the debug
  * information filled in.
@@ -143,7 +143,9 @@ void event_ref(event_t* event);
 #define EVENT_REF(event) TRACE_WRAP_VOID(event_ref(event))
 
 /**
- * @brief Decrement the reference count of an event and all linked events
+ * @brief Decrement the reference count of an event
+ *
+ * @details The last reference frees the event, which then releases the next event in its chain.
  *
  * @note It is recommended that you always use the EVENT_UNREF macro which calls this function with the debug
  * information filled in.

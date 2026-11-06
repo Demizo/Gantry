@@ -34,7 +34,7 @@ Events follow the same memory management rules that apply to memory blocks, see 
 Linking Events
 ==============
 
-There may be times where multiple events belong together. Events contain a ``next_event`` field such that events can be chained together. Reference counting an event also applies the operation to events in the chain.
+There may be times where multiple events belong together. Events contain a ``next_event`` field such that events can be chained together. An event owns the next event in its chain: linking an event hands its reference to the event before it, and freeing that event releases it. Referencing or releasing an event that isn't freed leaves the rest of the chain alone.
 
 .. _define-event:
 

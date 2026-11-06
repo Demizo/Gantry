@@ -231,73 +231,82 @@ ZTEST(event_on_free, test_two_holders_releasing_from_isr_then_thread_free_once)
 
 ZTEST_SUITE(event_link, NULL, NULL, reset_free_call_count, NULL, NULL);
 
-ZTEST(event_link, test_ref_and_unref_cover_every_linked_event)
+ZTEST(event_link, test_freeing_an_event_releases_the_next)
 {
+    uint32_t blocks = blocks_in_use();
     event_t* head = EVENT_ALLOC(&test_event_no_free, 0);
     event_t* tail = EVENT_ALLOC(&test_event_no_free, 0);
     head->next_event = tail;
-    EVENT_REF(head);
-    uint32_t blocks = blocks_in_use();
 
     EVENT_UNREF(head);
 
     zassert_equal(blocks_in_use(), blocks);
-
-    EVENT_UNREF(head);
-    zassert_equal(blocks_in_use(), blocks - 2);
 }
 
-ZTEST(event_link, test_unref_frees_whole_chain_when_all_reach_zero)
+ZTEST(event_link, test_releasing_an_event_that_survives_leaves_the_chain_alone)
 {
+    uint32_t blocks = blocks_in_use();
+    event_t* head = EVENT_ALLOC(&test_event_no_free, 0);
+    event_t* tail = EVENT_ALLOC(&test_event_no_free, 0);
+    EVENT_REF(head);
+    head->next_event = tail;
+
+    EVENT_UNREF(head);
+    zassert_equal(blocks_in_use(), blocks + 2);
+
+    EVENT_UNREF(head);
+    zassert_equal(blocks_in_use(), blocks);
+}
+
+ZTEST(event_link, test_referencing_an_event_leaves_the_next_alone)
+{
+    uint32_t blocks = blocks_in_use();
     event_t* head = EVENT_ALLOC(&test_event_no_free, 0);
     event_t* tail = EVENT_ALLOC(&test_event_no_free, 0);
     head->next_event = tail;
+    EVENT_REF(head);
 
-    uint32_t used_before, total, used_after;
-    mem_get_pool_usage(0, &used_before, &total);
-
-    EVENT_UNREF(head);
-
-    mem_get_pool_usage(0, &used_after, &total);
-    zassert_equal(used_after, used_before - 2);
-}
-
-ZTEST(event_link, test_on_free_called_for_each_linked_event_reaching_zero)
-{
-    event_t* head = EVENT_ALLOC(&test_event_with_free, 0);
-    event_t* tail = EVENT_ALLOC(&test_event_with_free, 0);
-    head->next_event = tail;
+    head->next_event = NULL;
+    EVENT_UNREF(tail);
+    zassert_equal(blocks_in_use(), blocks + 1);
 
     EVENT_UNREF(head);
-
-    zassert_equal(free_call_count, 2);
+    EVENT_UNREF(head);
+    zassert_equal(blocks_in_use(), blocks);
 }
 
-ZTEST(event_link, test_chain_length_is_capped)
+ZTEST(event_link, test_a_next_event_held_elsewhere_outlives_the_event)
 {
-    // Link one more event than the internal cap allows
-    event_t* nodes[LINKED_EVENT_CHAIN_LEN_MAX + 1] = { 0 };
-    for (int i = 0; i < (int)ARRAY_SIZE(nodes); i++)
-    {
-        nodes[i] = EVENT_ALLOC(&test_event_no_free, 0);
-        zassert_not_null(nodes[i]);
-    }
-    for (int i = 0; i < (int)ARRAY_SIZE(nodes) - 1; i++)
-    {
-        nodes[i]->next_event = nodes[i + 1];
-    }
-
-    event_t* head = nodes[0];
-    event_t* orphan = nodes[LINKED_EVENT_CHAIN_LEN_MAX];
     uint32_t blocks = blocks_in_use();
+    event_t* head = EVENT_ALLOC(&test_event_with_free, 0);
+    event_t* held = EVENT_ALLOC(&test_event_with_free, 0);
+    event_t* last = EVENT_ALLOC(&test_event_with_free, 0);
+    EVENT_REF(held);
+    head->next_event = held;
+    held->next_event = last;
 
     EVENT_UNREF(head);
+    zassert_equal(blocks_in_use(), blocks + 2);
+    zassert_equal(free_call_count, 1);
 
-    // The cap was reached before the last node in the chain, so it's still alive
-    zassert_equal(blocks_in_use(), blocks - LINKED_EVENT_CHAIN_LEN_MAX);
+    EVENT_UNREF(held);
+    zassert_equal(blocks_in_use(), blocks);
+    zassert_equal(free_call_count, 3);
+}
 
-    EVENT_UNREF(orphan);
-    zassert_equal(blocks_in_use(), blocks - LINKED_EVENT_CHAIN_LEN_MAX - 1);
+ZTEST(event_link, test_a_chain_is_freed_whole)
+{
+    uint32_t blocks = blocks_in_use();
+    event_t* first = EVENT_ALLOC(&test_event_with_free, 0);
+    event_t* second = EVENT_ALLOC(&test_event_with_free, 0);
+    event_t* third = EVENT_ALLOC(&test_event_with_free, 0);
+    first->next_event = second;
+    second->next_event = third;
+
+    EVENT_UNREF(first);
+
+    zassert_equal(blocks_in_use(), blocks);
+    zassert_equal(free_call_count, 3);
 }
 
 // ---------------------------------------------------------------------------

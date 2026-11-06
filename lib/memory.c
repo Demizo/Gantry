@@ -344,9 +344,9 @@ void mem_ref(void* block)
     irq_unlock(key);
 }
 
-void mem_unref(void* block) { mem_unref_with(block, NULL); }
+void mem_unref(void* block) { mem_unref_with(block, NULL, NULL); }
 
-void mem_unref_with(void* block, mem_on_free_t on_free)
+void mem_unref_with(void* block, mem_on_free_t on_free, void* context)
 {
     if (block == NULL)
     {
@@ -378,7 +378,7 @@ void mem_unref_with(void* block, mem_on_free_t on_free)
     // At a count of 0 no one else holds the block, so releasing and freeing it need no lock
     if (on_free != NULL)
     {
-        on_free(block);
+        on_free(block, context);
     }
 
 #ifdef CONFIG_MEM_TRACE

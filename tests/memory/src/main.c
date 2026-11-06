@@ -110,11 +110,13 @@ ZTEST(mem_ref_unref, test_unref_null_is_a_no_op)
 
 static int on_free_call_count;
 static uint32_t on_free_saw_value;
+static void* on_free_saw_context;
 
-static void record_on_free(void* block)
+static void record_on_free(void* block, void* context)
 {
     on_free_call_count++;
     on_free_saw_value = *(uint32_t*)block;
+    on_free_saw_context = context;
 }
 
 static void reset_on_free(void* fixture)
@@ -122,6 +124,7 @@ static void reset_on_free(void* fixture)
     ARG_UNUSED(fixture);
     on_free_call_count = 0;
     on_free_saw_value = 0;
+    on_free_saw_context = NULL;
 }
 
 ZTEST_SUITE(mem_unref_with, NULL, NULL, reset_on_free, NULL, NULL);
@@ -133,12 +136,13 @@ ZTEST(mem_unref_with, test_on_free_runs_once_on_the_last_unref_with_contents_rea
     *(uint32_t*)block = 0xC0FFEE;
     MEM_REF(block);
 
-    mem_unref_with(block, record_on_free);
+    mem_unref_with(block, record_on_free, &on_free_call_count);
     zassert_equal(on_free_call_count, 0);
 
-    mem_unref_with(block, record_on_free);
+    mem_unref_with(block, record_on_free, &on_free_call_count);
     zassert_equal(on_free_call_count, 1);
     zassert_equal(on_free_saw_value, 0xC0FFEE);
+    zassert_equal_ptr(on_free_saw_context, &on_free_call_count);
     zassert_equal(blocks_in_use(), baseline);
 }
 
@@ -147,14 +151,14 @@ ZTEST(mem_unref_with, test_null_on_free_frees_the_block)
     uint32_t baseline = blocks_in_use();
     void* block = MEM_ALLOC(8);
 
-    mem_unref_with(block, NULL);
+    mem_unref_with(block, NULL, NULL);
 
     zassert_equal(blocks_in_use(), baseline);
 }
 
 ZTEST(mem_unref_with, test_null_block_is_a_no_op)
 {
-    mem_unref_with(NULL, record_on_free);
+    mem_unref_with(NULL, record_on_free, NULL);
 
     zassert_equal(on_free_call_count, 0);
 }

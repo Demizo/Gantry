@@ -26,19 +26,10 @@
 LOG_MODULE_REGISTER(event, CONFIG_EVENT_LOG_LEVEL);
 
 //**********************************************************
-//* Local Definitions
-//**********************************************************
-
-/**
- * @brief Max depth for linked event chains
- */
-#define LINKED_EVENT_CHAIN_LEN_MAX 10
-
-//**********************************************************
 //* Static Function Declarations
 //**********************************************************
 
-static void release_event(void* block);
+static void release_event(void* block, void* next);
 
 //**********************************************************
 //* Static Variable Definitions
@@ -49,17 +40,19 @@ static void release_event(void* block);
 //**********************************************************
 
 /**
- * @brief Call the event type's on_free, if it has one, before the event's block is freed
+ * @brief Call the event type's on_free, if it has one, and hand back the next event, before the event's block is freed
  *
  * @param block The event being freed
+ * @param[out] next The next event in the chain, whose reference passes to the caller
  */
-static void release_event(void* block)
+static void release_event(void* block, void* next)
 {
     event_t* event = block;
     if (event->type->on_free != NULL)
     {
         event->type->on_free(event);
     }
+    *(event_t**)next = event->next_event;
 }
 
 //**********************************************************
@@ -86,43 +79,25 @@ event_t* event_alloc(const event_type_t* type, size_t payload_size)
 
 void event_ref(event_t* event)
 {
-    event_t* current = NULL;
-
-    // Iterate over linked events, incrementing the reference count
-    current = event;
-    while (current != NULL)
-    {
-        mem_ref(current);
-        current = current->next_event;
-    }
-
+    mem_ref(event);
     LOG_DBG("Incremented reference count for event");
-
-    PASS_OWNERSHIP(current);
 }
 
 void event_unref(event_t* event)
 {
-    event_t* current = NULL;
-    event_t* next = NULL;
-    int chain_length = 0;
-
-    // Iterate over linked events, decrementing the reference count
-    current = event;
-    PASS_OWNERSHIP(event);
-    while (current != NULL && (chain_length < LINKED_EVENT_CHAIN_LEN_MAX))
+    if (event == NULL)
     {
-        // Get the linked event first in case the block is freed
-        next = current->next_event;
-
-        mem_unref_with(current, release_event);
-
-        current = next;
-
-        chain_length++;
+        return;
     }
-
     LOG_DBG("Decremented reference count for event");
+
+    // The chain is read only once an event is freed, when nothing else holds it
+    do
+    {
+        event_t* next = NULL;
+        mem_unref_with(event, release_event, &next);
+        event = next;
+    } while (event != NULL);
 }
 
 void event_init(event_t* event, const event_type_t* type, size_t payload_size)
