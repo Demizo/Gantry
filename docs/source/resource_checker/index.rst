@@ -99,8 +99,6 @@ Applications describe their own resources by annotating their functions in place
     /** @acquires memory block on-success */
     int custom_alloc(void** block);
 
-A new kind of resource only needs a new class name, for example ``@acquires lease handle on-success`` with a matching ``@releases lease handle``.
-
 Function Pointers
 =================
 
@@ -129,17 +127,17 @@ A callback passed as a parameter or held in a local is declared with a function-
 Obligations
 ===========
 
-A resource class need not be memory. An obligation is something that must happen exactly once, and the checker enforces it the same way. The Stow client's ``slot`` class makes every request complete exactly once:
+A resource class need not be memory. An obligation is something that must happen exactly once, and the checker enforces it the same way. A new kind of obligation only needs a new class name, such as ``lease``, which makes every lease taken finish exactly once:
 
 .. code-block:: c
 
-    /** @acquires slot return on-non-null */
-    struct slot* z_stow_client_slot_find_sent(struct stow_client_peer* peer, uint8_t tag);
+    /** @acquires lease return on-non-null */
+    struct lease* lease_take(struct lease_pool* pool);
 
-    /** @releases slot slot */
-    void z_stow_client_slot_finish(struct stow_client_peer* peer, struct slot* slot, int err, uint16_t index);
+    /** @releases lease lease */
+    void lease_finish(struct lease* lease, int result);
 
-A response handler that finds a slot and returns without finishing it is reported, and so is one that finishes it twice.
+A function that takes a lease and returns without finishing it is reported, and so is one that finishes it twice.
 
 Two rules keep code checkable:
 
