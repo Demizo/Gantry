@@ -46,7 +46,8 @@ class _Frame:
 
 
 class _CFGBuilder:
-    def __init__(self):
+    def __init__(self, passes: int):
+        self.passes = passes
         self.blocks: list[BasicBlock] = []
         self.label_blocks: dict[str, BasicBlock] = {}
         self.pending_gotos: list[tuple[BasicBlock, str]] = []
@@ -188,44 +189,50 @@ class _CFGBuilder:
     def build_while(self, node: Node, current: BasicBlock | None) -> BasicBlock | None:
         if current is None and not contains_label(node):
             return None
-        condition_block = self.new_block()
-        self.add_edge(current, condition_block)
-        self.record(condition_block, node.child_by_field_name("condition"))
-
+        condition = node.child_by_field_name("condition")
         after = self.new_block()
-        self.frames.append(
-            _Frame(kind="loop", break_target=after, continue_target=condition_block)
-        )
-        body_entry = self.new_block()
-        self.add_edge(condition_block, body_entry)
-        body_exit = self.build_stmt(node.child_by_field_name("body"), body_entry)
-        self.frames.pop()
+        condition_blocks = [self.new_block() for _ in range(self.passes)]
+        self.add_edge(current, condition_blocks[0])
+        for index, condition_block in enumerate(condition_blocks):
+            self.record(condition_block, condition)
+            back = condition_blocks[min(index + 1, self.passes - 1)]
+            self.frames.append(
+                _Frame(kind="loop", break_target=after, continue_target=back)
+            )
+            body_entry = self.new_block()
+            if not _always_false(condition):
+                self.add_edge(condition_block, body_entry)
+            body_exit = self.build_stmt(node.child_by_field_name("body"), body_entry)
+            self.frames.pop()
 
-        self.add_edge(body_exit, condition_block)
-        if not _always_true(node.child_by_field_name("condition")):
-            self.add_edge(condition_block, after)
+            self.add_edge(body_exit, back)
+            if not _always_true(condition):
+                self.add_edge(condition_block, after)
         return after
 
     def build_do(self, node: Node, current: BasicBlock | None) -> BasicBlock | None:
         if current is None and not contains_label(node):
             return None
-        body_entry = self.new_block()
-        self.add_edge(current, body_entry)
-
-        condition_block = self.new_block()
-        after = self.new_block()
-        self.frames.append(
-            _Frame(kind="loop", break_target=after, continue_target=condition_block)
-        )
-        body_exit = self.build_stmt(node.child_by_field_name("body"), body_entry)
-        self.frames.pop()
-
-        self.add_edge(body_exit, condition_block)
         condition = node.child_by_field_name("condition")
-        self.record(condition_block, condition)
-        self.add_edge(condition_block, body_entry)
-        if not _always_true(condition):
-            self.add_edge(condition_block, after)
+        body_entries = [self.new_block() for _ in range(self.passes)]
+        self.add_edge(current, body_entries[0])
+        after = self.new_block()
+        for index, body_entry in enumerate(body_entries):
+            condition_block = self.new_block()
+            self.frames.append(
+                _Frame(kind="loop", break_target=after, continue_target=condition_block)
+            )
+            body_exit = self.build_stmt(node.child_by_field_name("body"), body_entry)
+            self.frames.pop()
+
+            self.add_edge(body_exit, condition_block)
+            self.record(condition_block, condition)
+            if not _always_false(condition):
+                self.add_edge(
+                    condition_block, body_entries[min(index + 1, self.passes - 1)]
+                )
+            if not _always_true(condition):
+                self.add_edge(condition_block, after)
         return after
 
     def build_for(self, node: Node, current: BasicBlock | None) -> BasicBlock | None:
@@ -233,30 +240,31 @@ class _CFGBuilder:
             return None
         if current is None:
             current = self.new_block()
-        initializer = node.child_by_field_name("initializer")
-        self.record(current, initializer)
-
-        condition_block = self.new_block()
-        self.add_edge(current, condition_block)
+        self.record(current, node.child_by_field_name("initializer"))
         condition = node.child_by_field_name("condition")
-        self.record(condition_block, condition)
-
         after = self.new_block()
-        update_block = self.new_block()
-        self.record(update_block, node.child_by_field_name("update"))
-        self.add_edge(update_block, condition_block)
+        condition_blocks = [self.new_block() for _ in range(self.passes)]
+        self.add_edge(current, condition_blocks[0])
+        for index, condition_block in enumerate(condition_blocks):
+            self.record(condition_block, condition)
+            update_block = self.new_block()
+            self.record(update_block, node.child_by_field_name("update"))
+            self.add_edge(
+                update_block, condition_blocks[min(index + 1, self.passes - 1)]
+            )
 
-        self.frames.append(
-            _Frame(kind="loop", break_target=after, continue_target=update_block)
-        )
-        body_entry = self.new_block()
-        self.add_edge(condition_block, body_entry)
-        body_exit = self.build_stmt(node.child_by_field_name("body"), body_entry)
-        self.frames.pop()
+            self.frames.append(
+                _Frame(kind="loop", break_target=after, continue_target=update_block)
+            )
+            body_entry = self.new_block()
+            if not _always_false(condition):
+                self.add_edge(condition_block, body_entry)
+            body_exit = self.build_stmt(node.child_by_field_name("body"), body_entry)
+            self.frames.pop()
 
-        self.add_edge(body_exit, update_block)
-        if condition is not None:
-            self.add_edge(condition_block, after)
+            self.add_edge(body_exit, update_block)
+            if condition is not None:
+                self.add_edge(condition_block, after)
         return after
 
     def build_switch(self, node: Node, current: BasicBlock | None) -> BasicBlock | None:
@@ -383,8 +391,11 @@ def _reachable_blocks(cfg: CFG) -> set[int]:
     return seen
 
 
-def build_cfg(function_node: Node) -> CFG:
-    cfg = _CFGBuilder().build(function_node)
+def build_cfg(function_node: Node, unroll_loops: bool = False) -> CFG:
+    """The function's CFG. With `unroll_loops`, each loop body appears twice: the first pass's back edge enters the
+    second, which keeps the real back edge, so a release in a loop of something held before it meets its second pass.
+    """
+    cfg = _CFGBuilder(passes=2 if unroll_loops else 1).build(function_node)
     reachable = _reachable_blocks(cfg)
     cfg.blocks = [b for b in cfg.blocks if b.id in reachable]
     return cfg

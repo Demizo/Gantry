@@ -371,3 +371,15 @@ def test_preprocessor_conditional_without_else_can_skip_its_arm():
 
     assert after in before.successors
     assert arm.successors[0].is_return
+
+
+def test_an_unrolled_loop_enters_its_second_pass_from_the_first():
+    tree = parse_source(b"int f(int x) { while (x) { foo(); } return 0; }")
+    cfg = build_cfg(next(iter_function_definitions(tree.root_node)), unroll_loops=True)
+    first, second = [
+        block for block in cfg.blocks if block.calls and block.calls[0].text == b"foo()"
+    ]
+    (second_condition,) = first.successors
+
+    assert second in second_condition.successors
+    assert second.successors == [second_condition]

@@ -16,7 +16,7 @@ from .ast_nodes import (
     text,
     unwrap_identifier_reference,
 )
-from .cfg import CFG
+from .cfg import CFG, build_cfg
 from .conditions import find_failure_edges, find_failure_returns, find_null_edges
 from .contract import (
     Contract,
@@ -39,7 +39,7 @@ from .dataflow import (
     gives_another_value,
 )
 from .findings import Finding
-from .scopes import Name, name_of, remembered
+from .scopes import Name, name_of, parameter_identifiers, remembered
 
 
 class RuleKind(Protocol):
@@ -318,6 +318,10 @@ class MarkerAfterReleaseRuleKind:
 class ReleasedRuleKind:
     """Reports a release, or a call taking the identifier, after it is released on every path.
 
+    `for`, `while` and `do` loops are followed for two passes for an identifier the function acquires or takes as a
+    parameter, so a release in a loop of what it held before the loop meets itself. Any other local is followed through
+    one pass, because a loop may fill it in ways the checker doesn't see, such as through its address.
+
     A marker on a key the function acquires or must release is left to the marker rule.
 
     A hand-off to the function's own target counts as a release for a second release, but not for a use: the function
@@ -336,7 +340,6 @@ class ReleasedRuleKind:
             _untested_releases(cfg, contract, self.events_of),
             self.events_of,
         )
-        failing = _failing_calls(cfg, contract, events_of)
         events = [
             event
             for block in cfg.blocks
@@ -348,16 +351,32 @@ class ReleasedRuleKind:
             for event in events
             if event.kind == "release"
         )
+        acquired = {event.identifier for event in events if event.kind == "acquire"}
         marker_rule_keys = set(
             _obligations_of(cfg, self.annotations, self.events_of).keys()
         )
+        unrolled_names = acquired | {
+            name_of(parameter)
+            for parameter in parameter_identifiers(cfg.function)
+            if parameter is not None
+        }
+        unrolled = build_cfg(cfg.function, unroll_loops=True)
+        failing_once = _failing_calls(cfg, contract, events_of)
+        failing_unrolled = _failing_calls(unrolled, contract, events_of)
         findings: dict[tuple[int, str], Finding] = {}
         for key in keys:
+            key_cfg, failing = (
+                (unrolled, failing_unrolled)
+                if key.identifier in unrolled_names
+                else (cfg, failing_once)
+            )
             leaves_markers = key in marker_rule_keys
-            failure_edges = find_failure_edges(cfg, key, events_of)
+            failure_edges = find_failure_edges(key_cfg, key, events_of)
             for failed in dict.fromkeys([None, *failing.values()]):
                 failed_events = partial(_with_hand_offs, contract, events_of, failed)
-                for call in find_released_calls(cfg, key, failed_events, failure_edges):
+                for call in find_released_calls(
+                    key_cfg, key, failed_events, failure_edges
+                ):
                     if leaves_markers and _is_marker(self.annotations, call):
                         continue
                     if failing.get(call.id) == failed and any(
@@ -368,7 +387,7 @@ class ReleasedRuleKind:
                         findings[(call_line, key.identifier)] = _released_finding(
                             file_path, call_line, key, "released twice"
                         )
-            for call in find_released_calls(cfg, key, events_of, failure_edges):
+            for call in find_released_calls(key_cfg, key, events_of, failure_edges):
                 if not any(
                     affects(event, key) for event in events_of(call)
                 ) and key.identifier in _argument_identifiers(call):

@@ -152,7 +152,7 @@ A field tag applies to every call through a field of that name, in any struct, b
 
 An identifier the function never acquired, such as a parameter or a local copied from a field, may be released once, unless the function first stored it through its own target.
 
-A second release and a use after release are only reported when every path to the call has already released the identifier. A release in a loop of something acquired before the loop is not reported.
+A second release and a use after release are only reported when every path to the call has already released the identifier. ``for``, ``while`` and ``do`` loops are followed for two passes for an identifier the function acquires or takes as a parameter, so a release in a loop of something held before it is reported; a loop built with ``goto`` is followed for one. A loop whose condition is a literal ``0`` or ``false`` is not repeated: a ``do`` body runs once, and a ``while`` or ``for`` body never. Any other local is followed for one pass, because a loop may fill it where the checker can't see, such as ``k_msgq_get(&queue, &event, K_FOREVER)``.
 
 A local declared in more than one arm of an ``#if`` is a different identifier in each arm; declare it once before the ``#if`` and assign it in each arm.
 
