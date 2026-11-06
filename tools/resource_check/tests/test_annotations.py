@@ -50,6 +50,19 @@ def test_several_tags_on_one_function():
     assert {t.kind for t in spec.tags} == {"acquires", "releases"}
 
 
+def test_conditional_release():
+    scan = _scan("""
+        /** @releases * held on-success */
+        #define MSGQ_PUT_OWNED(msgq, data, held) k_msgq_put(msgq, data, K_NO_WAIT)
+        /** @releases net_buf buf on-non-null */
+        struct net_buf* forward(struct net_buf* buf);
+    """)
+    assert scan.findings == []
+    put, forward = scan.specs
+    assert put.releases == [Tag("releases", "*", "held", "on-success")]
+    assert forward.releases == [Tag("releases", "net_buf", "buf", "on-non-null")]
+
+
 def test_object_like_and_function_like_macros():
     scan = _scan("""
         /** @releases * data */
@@ -246,11 +259,11 @@ def test_same_named_fields_with_matching_tags_and_positions_agree():
         ("/** @acquires memory p */\n", "not followed by a function or macro"),
         ("/** @acquires * p */\nvoid f(void** p);", "'*' is only valid on @releases"),
         (
-            "/** @releases memory p on-success */\nvoid f(void* p);",
-            "'on-success' is not valid on @releases",
+            "/** @acquires memory p sometimes */\nvoid f(void** p);",
+            "unknown modifier 'sometimes'",
         ),
         (
-            "/** @acquires memory p sometimes */\nvoid f(void** p);",
+            "/** @releases memory p sometimes */\nvoid f(void* p);",
             "unknown modifier 'sometimes'",
         ),
         ("/** @acquires memory */\nvoid f(void** p);", "malformed tag"),

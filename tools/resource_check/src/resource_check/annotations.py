@@ -208,11 +208,8 @@ def _comment_lines(comment: Node) -> Iterator[tuple[int, str]]:
 def _parse_tag(kind: TagKind, rest: str, line: int, file: str) -> Tag | Finding:
     words = rest.split()
     if len(words) not in (2, 3):
-        usage = (
-            "@acquires <class> <target> [on-success | on-non-null]"
-            if kind == "acquires"
-            else "@releases <class | *> <target>"
-        )
+        resource_class = "<class>" if kind == "acquires" else "<class | *>"
+        usage = f"@{kind} {resource_class} <target> [on-success | on-non-null]"
         return _error(file, line, f"malformed tag, expected '{usage}'")
 
     resource_class, target = words[0], words[1]
@@ -227,11 +224,8 @@ def _parse_tag(kind: TagKind, rest: str, line: int, file: str) -> Tag | Finding:
     if target != RETURN_TARGET and not _IDENTIFIER.match(target):
         return _error(file, line, f"'{target}' is not a parameter name or 'return'")
 
-    if modifier is not None:
-        if modifier not in CONDITIONS:
-            return _error(file, line, f"unknown modifier '{modifier}'")
-        if kind == "releases":
-            return _error(file, line, f"'{modifier}' is not valid on @releases")
+    if modifier is not None and modifier not in CONDITIONS:
+        return _error(file, line, f"unknown modifier '{modifier}'")
 
     return Tag(kind, resource_class, target, modifier, line)
 

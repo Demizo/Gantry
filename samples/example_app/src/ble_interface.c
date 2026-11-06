@@ -164,15 +164,12 @@ static ssize_t nus_rx_write(
         net_buf_unref(buf);
         return len;
     }
-    PASS_OWNERSHIP(buf);
 
-    if (k_msgq_put(&ble_interface_queue, (const void*)&event, K_NO_WAIT) != 0)
+    if (MSGQ_PUT_OWNED(&ble_interface_queue, (const void*)&event, event) != 0)
     {
         LOG_WRN("Failed to queue message event; dropping %u bytes", len);
         event_unref(event);
     }
-
-    PASS_OWNERSHIP(event);
     return len;
 }
 

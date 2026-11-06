@@ -43,10 +43,11 @@ DECLARE_EVENT_TYPE(msg_event);
 /**
  * @brief Allocate a message event.
  *
- * @param[in] buf net_buf containing the message
+ * @param[in] buf net_buf containing the message; the event takes it on success
  * @param[out] event_ptr Populated with the allocated event on success
  *
  * @return SUCCESS or a negative error code.
  * @acquires memory event_ptr on-success
+ * @releases net_buf buf on-success
  */
 int msg_event_alloc(struct net_buf* buf, event_t** event_ptr);

@@ -84,13 +84,9 @@ static void on_connected(struct stow_client_peer* peer, int err)
     }
     stow_client_peer_ref(peer);
     const struct controller_msg msg = { .peer = peer };
-    if (k_msgq_put(&controller_queue, &msg, K_NO_WAIT) != 0)
+    if (MSGQ_PUT_OWNED(&controller_queue, &msg, peer) != 0)
     {
         stow_client_peer_unref(peer);
-    }
-    else
-    {
-        PASS_OWNERSHIP(peer);
     }
 }
 
@@ -98,13 +94,9 @@ static void on_update(event_t* event)
 {
     EVENT_REF(event);
     const struct controller_msg msg = { .update = event };
-    if (k_msgq_put(&controller_queue, &msg, K_NO_WAIT) != 0)
+    if (MSGQ_PUT_OWNED(&controller_queue, &msg, event) != 0)
     {
         EVENT_UNREF(event);
-    }
-    else
-    {
-        PASS_OWNERSHIP(event);
     }
 }
 

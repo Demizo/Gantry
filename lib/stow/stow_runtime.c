@@ -73,7 +73,7 @@ static int reserve(
 static bool bind_to_session(
     struct stow_runtime* runtime, const struct stow_endpoint* endpoint, uint32_t session_id,
     struct stow_runtime_entry* entry);
-static int enqueue(struct stow_runtime* runtime, const struct stow_runtime_entry* entry);
+static int enqueue(struct stow_runtime* runtime, const struct stow_runtime_entry* entry, const void* held);
 
 static void close_if_signalled(struct stow_runtime* runtime, struct stow_session* session);
 static void open_if_signalled(struct stow_runtime* runtime, struct stow_session* session);
@@ -201,11 +201,16 @@ static bool bind_to_session(
 /**
  * @brief Queue an entry, which then owns its buffer or event, and wake the thread
  *
+ * @param runtime The runtime whose thread takes the entry
+ * @param entry The entry
+ * @param held The buffer or event the entry carries
+ *
  * @return SUCCESS, or -ENOBUFS when the queue is full
+ * @releases * held on-success
  */
-static int enqueue(struct stow_runtime* runtime, const struct stow_runtime_entry* entry)
+static int enqueue(struct stow_runtime* runtime, const struct stow_runtime_entry* entry, const void* held)
 {
-    if (k_msgq_put(&runtime->queue, entry, K_NO_WAIT) != 0)
+    if (MSGQ_PUT_OWNED(&runtime->queue, entry, held) != 0)
     {
         return -ENOBUFS;
     }
@@ -509,13 +514,11 @@ void z_stow_runtime_receive(
 
     struct net_buf* held = net_buf_ref(buf);
     entry.buf = held;
-    if (enqueue(runtime, &entry) != SUCCESS)
+    if (enqueue(runtime, &entry, held) != SUCCESS)
     {
         LOG_WRN("Dropping a message for session %u, queue full", session_id);
         net_buf_unref(held);
-        return;
     }
-    PASS_OWNERSHIP(held);
 }
 /** @endcond */
 
@@ -545,25 +548,27 @@ int stow_runtime_post(
     struct net_buf* buf)
 {
     struct stow_runtime_entry entry = { .kind = STOW_RUNTIME_WORK, .arg = arg, .buf = buf };
-    int ret = bind_to_session(runtime, endpoint, session_id, &entry) ? enqueue(runtime, &entry) : -ENOTCONN;
+    if (!bind_to_session(runtime, endpoint, session_id, &entry))
+    {
+        release_buf(buf);
+        return -ENOTCONN;
+    }
+    int ret = enqueue(runtime, &entry, buf);
     if (ret != SUCCESS)
     {
         release_buf(buf);
-        return ret;
     }
-    PASS_OWNERSHIP(buf);
-    return SUCCESS;
+    return ret;
 }
 
 int stow_runtime_broadcast(struct stow_runtime* runtime, event_t* event)
 {
     const struct stow_runtime_entry entry = { .kind = STOW_RUNTIME_BROADCAST, .event = event };
-    if (enqueue(runtime, &entry) != SUCCESS)
+    if (enqueue(runtime, &entry, event) != SUCCESS)
     {
         EVENT_UNREF(event);
         return -ENOBUFS;
     }
-    PASS_OWNERSHIP(event);
     return SUCCESS;
 }
 

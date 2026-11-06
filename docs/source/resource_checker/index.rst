@@ -5,7 +5,7 @@ Resource Checker
 Overview
 ========
 
-The resource checker reports a resource acquired in a function and not released on some path out of the function, a resource released a second time, a resource used after its release, and a resource acquired into an identifier that may still hold one. It covers Gantry's reference counted memory, events and Stow values, and common Zephyr resources such as IRQ locks, mutexes, spinlocks and ``net_buf``. It runs automatically when Gantry is included as a module.
+The resource checker reports a resource acquired in a function and not released on some path out of the function, a resource released a second time, a resource used after its release, a resource acquired into an identifier that may still hold one, and a parameter released before a failure return that leaves it to the caller. It covers Gantry's reference counted memory, events and Stow values, and common Zephyr resources such as IRQ locks, mutexes, spinlocks and ``net_buf``. It runs automatically when Gantry is included as a module.
 
 The checker is a Python tool built on `tree-sitter <https://tree-sitter.github.io/tree-sitter/>`_. It reads the unexpanded source, so it needs no build, include paths or compile flags. The arms of an ``#if`` in a function body are checked as alternative branches, so a function must be clean in every configuration. An arm under ``#if 0`` is never compiled, and an ``#if 1`` arm is the only one that is. It lives in ``tools/resource_check`` as the standalone ``resource-check`` package and does not depend on Gantry, so it can be installed into other projects.
 
@@ -16,7 +16,7 @@ Usage
 
     uv run --project tools/resource_check resource-check <path>... [--annotations <file-or-dir>]...
 
-Each ``<path>`` is a ``.c`` file or a directory searched for ``.c`` files. The checker exits non-zero if it reports a leak, a second release, a use after release, an acquire while held, a policy violation, an annotation error or code it could not parse.
+Each ``<path>`` is a ``.c`` file or a directory searched for ``.c`` files. The checker exits non-zero if it reports any of these, a policy violation, an annotation error or code it could not parse.
 
 Annotations are used to determine what function acquire or release resources. The resource checker includes annotation for common Zephyr functions that allocate or release resources. Annotations are read from functions in the checked source, ``--annotations`` provides additional files to read annotations from.
 
@@ -36,7 +36,7 @@ What a function acquires or releases is declared with tags in the doc comment di
 ``@acquires <class> <target> [on-success | on-non-null]``
     Calling the function acquires a resource of the given class.
 
-``@releases <class | *> <target>``
+``@releases <class | *> <target> [on-success | on-non-null]``
     Calling the function releases a resource. The class ``*`` releases the identifier whatever class it was acquired as.
 
 The class is a name for the kind of resource, and a release only matches an acquire of the same class. The target is a parameter name, or ``return`` for the variable that receives the result.
@@ -52,12 +52,23 @@ Most allocations only acquire when they succeed. ``on-success`` means success is
     }
     MEM_UNREF(buf);
 
+A release with a condition happens only when the call succeeds. On the failure branch of a test of the result the resource is still held, so the caller releases it or tries again. The result of such a call must be tested by an ``if``, or it is reported as a policy error:
+
+.. code-block:: c
+
+    if (MSGQ_PUT_OWNED(&queue, &msg, event) != 0)
+    {
+        EVENT_UNREF(event); // the queue did not take it
+    }
+
+A function whose own tag promises the same conditional release of its parameter may instead pass the result on: ``return give(buf);``, or ``return ret;`` on the failure branch of a test of ``int ret = give(buf);``. Both leave the resource with the caller when the call fails. The failure branch must run straight to ``return ret;``, without a branch or anything that may change ``ret`` before it; otherwise, or when ``return ret;`` follows the join of both branches, the return is not a failure return, and a resource the function still holds there is reported as a leak.
+
 .. _ownership-transfer:
 
 Ownership Transfer
 ==================
 
-A function that takes ownership of an argument carries ``@releases`` on that parameter, so its callers need no marker. A function that gives a resource to its caller carries ``@acquires`` on its own target, and handing the resource to that target needs no marker either: acquiring into the target, storing a held identifier through it (``*block = new_block``, ``block->field = new_block``), or returning a held identifier from a function tagged ``@acquires <class> return``. Such a function may also return a call's result directly, as in ``return net_buf_alloc(pool, K_NO_WAIT);``, when the callee's ``return`` tag has the same class and condition as its own. After a hand-off the function may still read the identifier, but releasing it is reported as a second release. When ownership leaves a function any other way, through a field, an untagged out parameter or a queue, mark the point with :any:`PASS_OWNERSHIP`. The checker does not infer any other transfer from a value being stored in a field, returned, or passed to an unannotated function.
+A function that takes ownership of an argument carries ``@releases`` on that parameter, so its callers need no marker. A function that gives a resource to its caller carries ``@acquires`` on its own target, and handing the resource to that target needs no marker either: acquiring into the target, storing a held identifier through it (``*block = new_block``, ``block->field = new_block``), or returning a held identifier from a function tagged ``@acquires <class> return``. Such a function may also return a call's result directly, as in ``return net_buf_alloc(pool, K_NO_WAIT);``, when the callee's ``return`` tag has the same class and condition as its own. After a hand-off the function may still read the identifier, but releasing it is reported as a second release. A message whose queue takes ownership of the resource it carries is put with :any:`MSGQ_PUT_OWNED`, which names that resource's identifier. When ownership leaves a function any other way, through a field or an untagged out parameter, mark the point with :any:`PASS_OWNERSHIP`. The checker does not infer any other transfer from a value being stored in a field, returned, or passed to an unannotated function.
 
 .. code-block:: c
 
@@ -74,9 +85,9 @@ A function that takes ownership of an argument carries ``@releases`` on that par
       return SUCCESS;
     }
 
-Under ``on-success`` or ``on-non-null`` the caller owns nothing when the function fails, so a hand-off followed by a literal failure return, such as ``return -EIO;`` or ``return NULL;``, is reported as a leak, and releasing the handed-off resource where every path then returns such a failure is not a second release. After a hand-off, returning a variable or the result of a call, such as ``return ret;``, is trusted to pass the result through.
+Under ``on-success`` or ``on-non-null`` the caller owns nothing when the function fails, so a hand-off followed by a literal failure return, such as ``return -EIO;`` or ``return NULL;``, is reported as a leak, and releasing the handed-off resource where every path then returns such a failure is not a second release. After a hand-off, returning a variable or the result of a call, such as ``return ret;``, is trusted to pass the result through, except that the result variable of a conditional call, returned on the branch where that call failed, is a failure return.
 
-A ``@releases`` parameter is held from the start of the function, and every path must release it or hand it off, except the arm where the parameter itself is tested equal to NULL. A function that implements its class with bookkeeping rather than another tagged call, such as ``mem_unref_with``, marks the parameter with :any:`PASS_OWNERSHIP` where the obligation ends.
+A ``@releases`` parameter is held from the start of the function, and every path must release it or hand it off, except the arm where the parameter itself is tested equal to NULL. Under ``on-success`` or ``on-non-null`` the caller keeps it when the function fails, so a path that returns a literal failure must not release it. A function that implements its class with bookkeeping rather than another tagged call, such as ``mem_unref_with``, marks the parameter with :any:`PASS_OWNERSHIP` where the obligation ends.
 
 Custom Resources
 ================
@@ -126,7 +137,7 @@ A response handler that finds a slot and returns without finishing it is reporte
 Two rules keep code checkable:
 
 - **Obligations live in locals.** A resource held in a struct field is not tracked, so code that holds one across a function keeps it in a local and passes the local.
-- **Tag the field.** A call through a function pointer is tracked only when its field is tagged. A field whose contract a tag can't express, such as a transport's ``send``, which releases only on success, is called through a named function that carries the annotations, such as ``stow_transport_send``.
+- **Tag the field.** A call through a function pointer is tracked only when its field is tagged.
 
 Limitations
 ===========
@@ -134,7 +145,7 @@ Limitations
 The checker works on one function at a time. It does not track:
 
 - uses of a released identifier other than passing the identifier, its address or a cast of it to a call
-- a value copied to a second variable
+- a value copied to a second variable or into a message: release it through the original name
 - resources held in struct fields
 
 A field tag applies to every call through a field of that name, in any struct, because the checker has no types. A call through an untagged field that shares a tagged field's name is checked as if it were tagged.
@@ -155,3 +166,5 @@ API Reference
 =============
 
 .. doxygendefine:: PASS_OWNERSHIP
+
+.. doxygendefine:: MSGQ_PUT_OWNED

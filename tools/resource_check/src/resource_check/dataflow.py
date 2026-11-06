@@ -1,5 +1,6 @@
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
+from functools import partial
 from typing import Literal, NamedTuple
 
 from tree_sitter import Node
@@ -62,7 +63,8 @@ def _transfer(
     """Whether `key` is released after `nodes`, given whether it was before.
 
     `on_write` is the fact after an assignment to the identifier, or None to ignore assignments. An assignment of an
-    acquire's result is the acquire itself, so it leaves the fact to the acquire.
+    acquire's result is the acquire itself, so it leaves the fact to the acquire. `skip_call` is a call whose
+    conditional acquire or release failed.
     """
     for node in nodes:
         if (
@@ -71,12 +73,14 @@ def _transfer(
             and not (is_assignment(node) and _receives_acquire(node, key, events_of))
         ):
             fact = on_write
+        if node == skip_call:
+            continue
         for event in events_of(node):
             if not affects(event, key):
                 continue
             if event.kind == "release":
                 fact = True
-            elif not skip_acquires and node != skip_call:
+            elif not skip_acquires:
                 fact = False
     return fact
 
@@ -120,6 +124,25 @@ def _solve(
     return in_fact
 
 
+def _replay(
+    cfg: CFG, in_fact: dict[int, bool], step: Callable[[Node, bool], bool]
+) -> Iterator[tuple[Node, bool]]:
+    """Each operation with the fact before it, carried by `step` from its block's in-fact."""
+    for block in cfg.blocks:
+        fact = in_fact[block.id]
+        for node in _operations(block):
+            yield node, fact
+            fact = step(node, fact)
+
+
+def _step_through(
+    step: Callable[[Node, bool], bool], block: BasicBlock, fact: bool
+) -> bool:
+    for node in _operations(block):
+        fact = step(node, fact)
+    return fact
+
+
 Edge = tuple[int, int]
 FailureEdges = dict[Edge, Node]
 
@@ -131,7 +154,7 @@ def _edge_transfer(
     empty_edges: Collection[Edge],
     on_write: bool | None = None,
 ) -> EdgeTransfer:
-    """Nothing is held along an empty edge, and a failure edge skips the acquire that failed."""
+    """Nothing is held along an empty edge, and a failure edge skips the acquire or release that failed."""
 
     def edge(predecessor: BasicBlock, block: BasicBlock, fact: bool) -> bool | None:
         if (predecessor.id, block.id) in empty_edges:
@@ -190,23 +213,25 @@ def _operations(block: BasicBlock) -> list[Node]:
     return sorted(nodes, key=_evaluation_order)
 
 
-def find_released_calls(cfg: CFG, key: Key, events_of: EventsOf) -> list[Node]:
+def find_released_calls(
+    cfg: CFG, key: Key, events_of: EventsOf, failure_edges: FailureEdges
+) -> list[Node]:
     """Calls reached only on paths where `key` is released and not acquired or assigned since."""
+
+    def step(node: Node, fact: bool) -> bool:
+        return _transfer([node], fact, key, events_of, on_write=False)
+
     in_fact = _solve(
         cfg,
         False,
-        lambda block, fact: _transfer(
-            _operations(block), fact, key, events_of, on_write=False
-        ),
+        partial(_step_through, step),
+        _edge_transfer(key, events_of, failure_edges, (), on_write=False),
     )
-    released: list[Node] = []
-    for block in cfg.blocks:
-        fact = in_fact[block.id]
-        for node in _operations(block):
-            if fact and node.type == "call_expression":
-                released.append(node)
-            fact = _transfer([node], fact, key, events_of, on_write=False)
-    return released
+    return [
+        node
+        for node, released in _replay(cfg, in_fact, step)
+        if released and node.type == "call_expression"
+    ]
 
 
 def find_held_operations(
@@ -219,21 +244,64 @@ def find_held_operations(
 ) -> set[int]:
     """Ids of the operations reached on some path where `key` may still be held.
 
-    "May hold" is "not free on every path": a release or an assignment frees the identifier, an acquire holds it.
+    A release or an assignment frees the identifier, and an acquire holds it.
     """
-    in_fact = _solve(
+    return _reached_on_some_path(
         cfg,
-        not held_at_entry,
-        lambda block, fact: _transfer(
-            _operations(block), fact, key, events_of, on_write=True
-        ),
-        _edge_transfer(key, events_of, failure_edges, empty_edges, on_write=True),
+        key,
+        events_of,
+        failure_edges,
+        released=False,
+        released_at_entry=not held_at_entry,
+        on_write=True,
+        empty_edges=empty_edges,
     )
-    held: set[int] = set()
-    for block in cfg.blocks:
-        fact = in_fact[block.id]
-        for node in _operations(block):
-            if not fact:
-                held.add(node.id)
-            fact = _transfer([node], fact, key, events_of, on_write=True)
-    return held
+
+
+def find_released_operations(
+    cfg: CFG, key: Key, events_of: EventsOf, failure_edges: FailureEdges
+) -> set[int]:
+    """Ids of the operations reached on some path where `key` may already be released, and not acquired or assigned
+    since."""
+    return _reached_on_some_path(
+        cfg,
+        key,
+        events_of,
+        failure_edges,
+        released=True,
+        released_at_entry=False,
+        on_write=False,
+    )
+
+
+def _reached_on_some_path(
+    cfg: CFG,
+    key: Key,
+    events_of: EventsOf,
+    failure_edges: FailureEdges,
+    released: bool,
+    released_at_entry: bool,
+    on_write: bool,
+    empty_edges: Collection[Edge] = (),
+) -> set[int]:
+    """Ids of the operations reached on some path where whether `key` is released is `released`.
+
+    Those are where the opposite doesn't hold on every path, so the opposite is solved as a must-fact. Comparing a fact
+    with `released` turns it into the opposite, and back.
+    """
+    edge = _edge_transfer(key, events_of, failure_edges, empty_edges, on_write)
+
+    def opposite_edge(
+        predecessor: BasicBlock, block: BasicBlock, opposite: bool
+    ) -> bool | None:
+        fact = edge(predecessor, block, opposite != released)
+        return None if fact is None else fact != released
+
+    def step(node: Node, opposite: bool) -> bool:
+        fact = _transfer([node], opposite != released, key, events_of, on_write)
+        return fact != released
+
+    in_fact = _solve(
+        cfg, released_at_entry != released, partial(_step_through, step), opposite_edge
+    )
+    return {node.id for node, opposite in _replay(cfg, in_fact, step) if not opposite}

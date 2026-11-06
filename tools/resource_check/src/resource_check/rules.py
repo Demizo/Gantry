@@ -16,12 +16,13 @@ from .ast_nodes import (
     unwrap_identifier_reference,
 )
 from .cfg import CFG
-from .conditions import find_failure_edges, find_null_edges
+from .conditions import find_failure_edges, find_failure_returns, find_null_edges
 from .contract import (
     Contract,
     contract_of,
     failed_condition,
     hand_off_events,
+    passes_release_through,
     passes_through,
 )
 from .dataflow import (
@@ -32,6 +33,7 @@ from .dataflow import (
     affects,
     find_held_operations,
     find_released_calls,
+    find_released_operations,
     find_unmatched_exits,
 )
 from .findings import Finding
@@ -118,6 +120,11 @@ class _Obligations:
         """A parameter held from entry holds nothing on the arm where it was tested equal to NULL."""
         return find_null_edges(cfg, key.identifier) if key in self.held_at_entry else ()
 
+    def kept_on_failure(self, key: Key) -> str | None:
+        """The condition of a conditional release promise: a literal failure of it leaves the parameter to the caller."""
+        tag = self.contract.releases.get(key.identifier)
+        return tag.condition if tag is not None and key in self.held_at_entry else None
+
 
 def _obligations_of(
     cfg: CFG, annotations: Annotations, events_of: EventsOf
@@ -136,21 +143,29 @@ def _obligations_of(
     return _Obligations(contract, held_at_entry, acquires)
 
 
-def _exits_by_failure(cfg: CFG, contract: Contract) -> dict[str | None, set[int]]:
-    """Return blocks grouped by the own condition whose failure they return, None for the rest."""
+def _exits_by_failure(
+    cfg: CFG, contract: Contract, events_of: EventsOf
+) -> dict[str | None, set[int]]:
+    """Return blocks grouped by the own condition whose failure they return, None for the rest.
+
+    A failure is returned as a literal, or as the result variable of a conditional call on the arm where it failed.
+    """
+    failure_returns = find_failure_returns(cfg, events_of)
     exits: dict[str | None, set[int]] = {}
     for block in cfg.blocks:
         if block.is_return:
-            failed = failed_condition(block.return_node)
+            failed = failed_condition(block.return_node) or failure_returns.get(
+                block.id
+            )
             failed = failed if failed in contract.conditions else None
             exits.setdefault(failed, set()).add(block.id)
     return exits
 
 
-def _failing_calls(cfg: CFG, contract: Contract) -> dict[int, str]:
-    """Calls from which every path returns a literal failure of one own condition, by that condition."""
+def _failing_calls(cfg: CFG, contract: Contract, events_of: EventsOf) -> dict[int, str]:
+    """Calls from which every path returns a failure of one own condition, by that condition."""
     reached: dict[int, set[str | None]] = {block.id: set() for block in cfg.blocks}
-    for failed, exit_ids in _exits_by_failure(cfg, contract).items():
+    for failed, exit_ids in _exits_by_failure(cfg, contract, events_of).items():
         for exit_id in exit_ids:
             reached[exit_id].add(failed)
     changed = True
@@ -186,13 +201,25 @@ class LeakRuleKind:
 
         contract = obligations.contract
         variants = [
-            (partial(_with_hand_offs, contract, self.events_of, failed), exit_ids)
-            for failed, exit_ids in _exits_by_failure(cfg, contract).items()
+            (
+                failed,
+                partial(_with_hand_offs, contract, self.events_of, failed),
+                exit_ids,
+            )
+            for failed, exit_ids in _exits_by_failure(
+                cfg, contract, self.events_of
+            ).items()
         ]
         for key, start_call in starts.items():
             failure_edges = find_failure_edges(cfg, key, self.events_of)
             null_edges = obligations.null_edges(cfg, key)
-            for events_of, exit_ids in variants:
+            kept_on = obligations.kept_on_failure(key)
+            for failed, events_of, exit_ids in variants:
+                if failed is not None and failed == kept_on:
+                    yield from _released_before_failure(
+                        cfg, file_path, key, self.events_of, exit_ids
+                    )
+                    continue
                 for exit_block in find_unmatched_exits(
                     cfg,
                     key,
@@ -215,6 +242,26 @@ class LeakRuleKind:
                     )
 
 
+def _released_before_failure(
+    cfg: CFG, file_path: str, key: Key, events_of: EventsOf, exit_ids: set[int]
+) -> Iterable[Finding]:
+    """A parameter released only on success is still the caller's when the function returns that failure."""
+    released = find_released_operations(
+        cfg, key, events_of, find_failure_edges(cfg, key, events_of)
+    )
+    for block in cfg.blocks:
+        if block.id in exit_ids and block.return_node.id in released:
+            return_line = line(block.return_node)
+            yield Finding(
+                file=file_path,
+                line=return_line,
+                text=(
+                    f"[{file_path}:{return_line}] ERROR: Variable '{key.identifier.text}' released before "
+                    f"a failure return at line {return_line}, after which its caller still holds it"
+                ),
+            )
+
+
 class ReleasedRuleKind:
     """Reports a release, or a call taking the identifier, after it is released on every path.
 
@@ -229,30 +276,36 @@ class ReleasedRuleKind:
 
     def check(self, cfg: CFG, file_path: str) -> Iterable[Finding]:
         contract = contract_of(cfg.function, self.annotations)
-        failing = _failing_calls(cfg, contract)
+        events_of = partial(
+            _without_untested_releases,
+            _untested_releases(cfg, contract, self.events_of),
+            self.events_of,
+        )
+        failing = _failing_calls(cfg, contract, events_of)
         keys = dict.fromkeys(
             Key(event.identifier, event.resource_class)
             for block in cfg.blocks
             for call in block.calls
-            for event in self.events_of(call)
+            for event in events_of(call)
             if event.kind == "release"
         )
         findings: dict[tuple[int, str], Finding] = {}
         for key in keys:
+            failure_edges = find_failure_edges(cfg, key, events_of)
             for failed in dict.fromkeys([None, *failing.values()]):
-                events_of = partial(_with_hand_offs, contract, self.events_of, failed)
-                for call in find_released_calls(cfg, key, events_of):
+                failed_events = partial(_with_hand_offs, contract, events_of, failed)
+                for call in find_released_calls(cfg, key, failed_events, failure_edges):
                     if failing.get(call.id) == failed and any(
                         event.kind == "release" and affects(event, key)
-                        for event in self.events_of(call)
+                        for event in events_of(call)
                     ):
                         call_line = line(call)
                         findings[(call_line, key.identifier)] = _released_finding(
                             file_path, call_line, key, "released twice"
                         )
-            for call in find_released_calls(cfg, key, self.events_of):
+            for call in find_released_calls(cfg, key, events_of, failure_edges):
                 if not any(
-                    affects(event, key) for event in self.events_of(call)
+                    affects(event, key) for event in events_of(call)
                 ) and key.identifier in _argument_identifiers(call):
                     call_line = line(call)
                     findings.setdefault(
@@ -397,6 +450,65 @@ class UncapturedResultRuleKind:
                 )
 
 
+class UntestedReleaseRuleKind:
+    """Reports a conditional release whose result no `if` tests, because the checker can't tell where it released."""
+
+    def __init__(self, annotations: Annotations):
+        self.annotations = annotations
+        self.events_of = partial(call_events, annotations)
+
+    def check(self, cfg: CFG, file_path: str) -> Iterable[Finding]:
+        contract = contract_of(cfg.function, self.annotations)
+        for block in cfg.blocks:
+            for call in block.calls:
+                for event in self.events_of(call):
+                    if _is_tested(cfg, contract, self.events_of, event):
+                        continue
+                    call_line = line(call)
+                    yield Finding(
+                        file=file_path,
+                        line=call_line,
+                        text=(
+                            f"[{file_path}:{call_line}] POLICY ERROR: The result of "
+                            f"{text(call.child_by_field_name('function'))} must be tested, because it releases "
+                            f"'{event.identifier.text}' {event.condition}. Static analysis requires an if!"
+                        ),
+                    )
+
+
+def _is_tested(cfg: CFG, contract: Contract, events_of: EventsOf, event: Event) -> bool:
+    """Whether an event is anything but a conditional release that no `if` tests and the function doesn't return."""
+    if event.kind != "release" or event.condition is None:
+        return True
+    if passes_release_through(contract, event):
+        return True
+    key = Key(event.identifier, event.resource_class)
+    return event.call in find_failure_edges(cfg, key, events_of).values()
+
+
+def _untested_releases(cfg: CFG, contract: Contract, events_of: EventsOf) -> set[int]:
+    """Ids of the calls whose conditional release no `if` tests."""
+    return {
+        call.id
+        for block in cfg.blocks
+        for call in block.calls
+        if not all(
+            _is_tested(cfg, contract, events_of, event) for event in events_of(call)
+        )
+    }
+
+
+def _without_untested_releases(
+    untested: set[int], events_of: EventsOf, node: Node
+) -> list[Event]:
+    """`events_of` without the conditional releases that no `if` tests, which the policy rule reports instead."""
+    return [
+        event
+        for event in events_of(node)
+        if node.id not in untested or event.kind != "release" or event.condition is None
+    ]
+
+
 def build_rule_kinds(annotations: Annotations) -> list[RuleKind]:
     return [
         LeakRuleKind(annotations),
@@ -404,4 +516,5 @@ def build_rule_kinds(annotations: Annotations) -> list[RuleKind]:
         AcquiredWhileHeldRuleKind(annotations),
         IdentifierArgumentRuleKind(annotations),
         UncapturedResultRuleKind(annotations),
+        UntestedReleaseRuleKind(annotations),
     ]

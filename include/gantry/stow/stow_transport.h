@@ -53,6 +53,7 @@ struct stow_transport
      * @param buf The message
      *
      * @return SUCCESS when the transport took the message, otherwise a negative errno
+     * @releases net_buf buf on-success
      */
     int (*send)(struct stow_transport* transport, uint32_t session_id, struct net_buf* buf);
     struct net_buf_pool* pool; /**< Fixed-size pool that outgoing messages are allocated from */

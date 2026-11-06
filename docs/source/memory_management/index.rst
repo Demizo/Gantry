@@ -38,7 +38,7 @@ To avoid memory leaks, the general memory model is as follows: **the function th
 
 This model allows the :doc:`Resource Checker </resource_checker/index>` to automatically detect memory leaks. It also keeps memory management consistent and clear. If a function allocates or references memory, it must also free it.
 
-There will be exceptions to this rule. A helper function that allocates memory and provides it to the caller says so with an ``@acquires`` tag, and memory handed on any other way is marked with :any:`PASS_OWNERSHIP`; see :ref:`ownership-transfer`. A function that returns early because :any:`MEM_ALLOC` failed needs no marker: the resource checker knows that a failed allocation holds nothing, as long as the result is tested directly (see :doc:`/resource_checker/index`).
+There will be exceptions to this rule. A helper function that allocates memory and provides it to the caller says so with an ``@acquires`` tag, memory put on a queue that takes ownership goes through :any:`MSGQ_PUT_OWNED`, and memory handed on any other way is marked with :any:`PASS_OWNERSHIP`; see :ref:`ownership-transfer`. A function that returns early because :any:`MEM_ALLOC` failed needs no marker: the resource checker knows that a failed allocation holds nothing, as long as the result is tested directly (see :doc:`/resource_checker/index`).
 
 .. note::
    You **must not** provide pointers as complex expressions to the memory API. This allows the :doc:`Resource Checker </resource_checker/index>` to identify memory leaks. The resource checker will warn you when complex expressions are used.

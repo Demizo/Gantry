@@ -227,14 +227,10 @@ static void post_event(event_t* event, uint32_t request)
 {
     EVENT_REF(event);
     const struct console_msg msg = { .event = event, .request = request };
-    if (k_msgq_put(&console_queue, &msg, K_NO_WAIT) != 0)
+    if (MSGQ_PUT_OWNED(&console_queue, &msg, event) != 0)
     {
         LOG_WRN("Console queue full, event dropped");
         EVENT_UNREF(event);
-    }
-    else
-    {
-        PASS_OWNERSHIP(event);
     }
 }
 

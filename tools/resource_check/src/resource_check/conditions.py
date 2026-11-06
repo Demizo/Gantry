@@ -180,15 +180,14 @@ def _subject_of(call: Node, condition: Node, function: Node) -> Subject | None:
     return is_result
 
 
-def _tested_acquire(block: BasicBlock, key: Key, events_of: EventsOf) -> Event | None:
+def _tested_event(block: BasicBlock, key: Key, events_of: EventsOf) -> Event | None:
+    """The block's last acquire or release of the key, when it is conditional."""
     last = None
     for call in block.calls:
         for event in events_of(call):
             if affects(event, key):
                 last = event
-    if last is None or last.kind != "acquire" or last.condition is None:
-        return None
-    return last
+    return last if last is not None and last.condition is not None else None
 
 
 def _arm_edge(block: BasicBlock, arm: str | None) -> Edge | None:
@@ -204,18 +203,61 @@ def find_failure_edges(cfg: CFG, key: Key, events_of: EventsOf) -> FailureEdges:
         branch = block.branch
         if branch is None or branch.false_target is None:
             continue
-        acquire = _tested_acquire(block, key, events_of)
-        if acquire is None:
+        tested = _tested_event(block, key, events_of)
+        if tested is None:
             continue
-        subject = _subject_of(acquire.call, branch.condition, cfg.function)
+        subject = _subject_of(tested.call, branch.condition, cfg.function)
         if subject is None:
             continue
         edge = _arm_edge(
-            block, _failing_arm(branch.condition, subject, acquire.condition)
+            block, _failing_arm(branch.condition, subject, tested.condition)
         )
         if edge is not None:
-            edges[edge] = acquire.call
+            edges[edge] = tested.call
     return edges
+
+
+def find_failure_returns(cfg: CFG, events_of: EventsOf) -> dict[int, str]:
+    """Return blocks that end the failure arm of a tested conditional call with `return <its result variable>;`, by
+    the call's condition. Only the failure edge enters the arm, the arm runs straight to the return, and nothing may
+    change the variable between the call and the return."""
+    blocks = {block.id: block for block in cfg.blocks}
+    returns: dict[int, str] = {}
+    for block in cfg.blocks:
+        for call in block.calls:
+            result = _result_variable(call)
+            for event in events_of(call):
+                if event.condition is None or result is None:
+                    continue
+                key = Key(event.identifier, event.resource_class)
+                failure_edges = find_failure_edges(cfg, key, events_of)
+                for (_, arm_id), failed_call in failure_edges.items():
+                    arm = blocks.get(arm_id)
+                    if (
+                        failed_call != call
+                        or arm is None
+                        or len(arm.predecessors) != 1
+                        or len(arm.successors) != 1
+                    ):
+                        continue
+                    (exit_block,) = arm.successors
+                    if _returns_unchanged(cfg.function, call, exit_block, result[0]):
+                        returns[exit_block.id] = event.condition
+    return returns
+
+
+def _returns_unchanged(
+    function: Node, call: Node, exit_block: BasicBlock, name: Name
+) -> bool:
+    return_node = exit_block.return_node
+    if not exit_block.is_return or return_node is None:
+        return False
+    values = return_node.named_children
+    if len(values) != 1 or not _is_name(strip_parentheses(values[0]), name):
+        return False
+    return not _written_between(
+        function, name, call.end_byte, return_node.start_byte
+    ) and not _address_escapes(function, name, return_node.start_byte)
 
 
 def find_null_edges(cfg: CFG, parameter: Name) -> set[Edge]:

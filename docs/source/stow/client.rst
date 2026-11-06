@@ -117,7 +117,7 @@ Each Update for a subscribed item reaches every ``update`` hook as a ``stow_clie
    static void on_update(event_t* event)
    {
        EVENT_REF(event);
-       if (k_msgq_put(&device_queue, &event, K_NO_WAIT) != 0)
+       if (MSGQ_PUT_OWNED(&device_queue, &event, event) != 0)
        {
            EVENT_UNREF(event);
        }

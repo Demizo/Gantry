@@ -68,13 +68,9 @@ static void on_connected(struct stow_client_peer* peer, int err)
         return;
     }
     stow_client_peer_ref(peer);
-    if (k_msgq_put(&sensor_queue, (const void*)&peer, K_NO_WAIT) != 0)
+    if (MSGQ_PUT_OWNED(&sensor_queue, (const void*)&peer, peer) != 0)
     {
         stow_client_peer_unref(peer);
-    }
-    else
-    {
-        PASS_OWNERSHIP(peer);
     }
 }
 

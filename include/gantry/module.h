@@ -108,14 +108,10 @@ struct gantry_module
     static void _name(event_t* event)                             \
     {                                                             \
         EVENT_REF(event);                                         \
-        if (k_msgq_put(&(_queue), (void*)&event, K_NO_WAIT) != 0) \
+        if (MSGQ_PUT_OWNED(&(_queue), (void*)&event, event) != 0) \
         {                                                         \
             LOG_WRN("Event dropped, queue full");                 \
             EVENT_UNREF(event);                                   \
-        }                                                         \
-        else                                                      \
-        {                                                         \
-            PASS_OWNERSHIP(event);                                \
         }                                                         \
     }
 
