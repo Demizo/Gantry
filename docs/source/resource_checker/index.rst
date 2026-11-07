@@ -9,6 +9,11 @@ The resource checker reports a resource acquired in a function and not released 
 
 The checker is a Python tool built on `tree-sitter <https://tree-sitter.github.io/tree-sitter/>`_. It reads the unexpanded source, so it needs no build, include paths or compile flags. The arms of an ``#if`` in a function body are checked as alternative branches, so a function must be clean in every configuration. An arm under ``#if 0`` is never compiled, and an ``#if 1`` arm is the only one that is. It lives in ``tools/resource_check`` as the standalone ``resource-check`` package and does not depend on Gantry, so it can be installed into other projects.
 
+.. toctree::
+   :maxdepth: 1
+
+   How It Works <how_it_works>
+
 Usage
 =====
 
