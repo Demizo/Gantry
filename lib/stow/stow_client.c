@@ -719,6 +719,26 @@ int stow_client_open(const struct stow_client* client, struct stow_connection* c
 
 void stow_client_close(struct stow_connection* connection) { stow_runtime_close(&stow_client_runtime, connection); }
 
+struct stow_client_peer* stow_client_peer_find(struct stow_connection* connection)
+{
+    struct stow_session* session = stow_runtime_find(&stow_client_runtime, connection);
+    if (session == NULL)
+    {
+        return NULL;
+    }
+    struct stow_client_peer* peer = CONTAINER_OF(session, struct stow_client_peer, session);
+    k_spinlock_key_t key = k_spin_lock(&peer->lock);
+    bool ready = (peer->state == PEER_READY);
+    k_spin_unlock(&peer->lock, key);
+    if (!ready)
+    {
+        stow_session_unref(session);
+        return NULL;
+    }
+    PASS_OWNERSHIP(session);
+    return peer;
+}
+
 void stow_client_peer_ref(struct stow_client_peer* peer)
 {
     struct stow_session* session = &peer->session;
@@ -736,10 +756,6 @@ void stow_client_peer_unref(struct stow_client_peer* peer)
     stow_session_unref(session);
     PASS_OWNERSHIP(peer);
 }
-
-const struct stow_client* stow_client_peer_client(struct stow_client_peer* peer) { return peer_client(peer); }
-
-struct stow_connection* stow_client_peer_connection(struct stow_client_peer* peer) { return peer->session.connection; }
 
 int stow_client_peer_info(struct stow_client_peer* peer, struct stow_client_peer_hello* info_out)
 {

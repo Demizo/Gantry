@@ -188,9 +188,10 @@ struct stow_client_peer* test_connect(struct test_link* link, const struct stow_
     struct test_hook_event event = test_next_hook(TEST_WAIT);
     zassert_equal(event.hook, TEST_HOOK_CONNECTED);
     zassert_equal(event.err, 0, "peer was not verified (%d)", event.err);
-    zassert_equal_ptr(stow_client_peer_connection(event.peer), &link->client_end);
-    zassert_equal_ptr(stow_client_peer_client(event.peer), client);
     struct stow_client_peer* peer = event.peer;
+    struct stow_client_peer* found = stow_client_peer_find(&link->client_end);
+    zassert_equal_ptr(found, peer);
+    stow_client_peer_unref(found);
     PASS_OWNERSHIP(peer);
     return peer;
 }

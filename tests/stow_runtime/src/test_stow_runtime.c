@@ -360,3 +360,27 @@ ZTEST(stow_runtime, test_closing_a_session_closes_only_it_and_only_once)
     expect_nothing();
     stow_session_unref(session);
 }
+
+ZTEST(stow_runtime, test_find_takes_a_reference_to_an_open_session_only)
+{
+    struct stow_session* missing = stow_runtime_find(&runtime, CONNECTION_A);
+    zassert_is_null(missing, "found a session never opened");
+    stow_session_unref(missing);
+
+    struct stow_session* opened = open_session(CONNECTION_A);
+    struct stow_session* found = stow_runtime_find(&runtime, CONNECTION_A);
+    zassert_equal_ptr(found, opened);
+    missing = stow_runtime_find(&runtime, CONNECTION_B);
+    zassert_is_null(missing, "found another connection's session");
+    stow_session_unref(missing);
+
+    stow_runtime_close(&runtime, CONNECTION_A);
+    missing = stow_runtime_find(&runtime, CONNECTION_A);
+    zassert_is_null(missing, "found a closed session");
+    stow_session_unref(missing);
+    expect(STOW_RUNTIME_CLOSED, CONNECTION_A);
+    zassert_equal(stow_runtime_open(&runtime, CONNECTION_B, NULL), 0);
+    zassert_equal(
+        stow_runtime_open(&runtime, CONNECTION_C, NULL), -ENOMEM, "the found reference did not keep the slot");
+    stow_session_unref(found);
+}

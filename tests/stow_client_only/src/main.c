@@ -128,7 +128,9 @@ ZTEST(stow_client_only, test_a_client_without_a_local_stow_greets_its_peer)
     int err = 0;
     zassert_equal(k_msgq_get(&verifications, &err, K_SECONDS(1)), 0);
     zassert_equal(err, -ENOTCONN);
-    zassert_equal_ptr(stow_client_peer_connection(device), &link.connection);
+    struct stow_client_peer* found = stow_client_peer_find(&link.connection);
+    zassert_is_null(found, "found a peer on a closed connection");
+    stow_client_peer_unref(found);
 
     device_Point_t point = { .x = 1 };
     data_value_t value = { .type = STOW_ITEM_TYPE_STRUCT, .data.raw_value = &point };

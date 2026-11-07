@@ -36,50 +36,41 @@ A client is defined once, with the schema its peers are checked against. The app
 
 When the session opens, the client checks the peer's items by name, type and constraints. :any:`stow_client_availability` says whether an item can be used, and the peer's schema should follow the :ref:`compatibility rule <stow-compatibility>`.
 
-The client reports each peer to the hooks registered with :any:`STOW_CLIENT_CB_DEFINE` that name its client, or no client. A hook records the peer state its module needs, and anything it queues about a peer is only a wake-up, since a full queue drops it. Here the ``connected`` hook keeps a reference to the peer and wakes the module, and ``disconnected`` drops it:
+The client reports each peer to the hooks registered with :any:`STOW_CLIENT_CB_DEFINE` that name its client, or no client. A hook records what its module needs, such as a flag, and anything it queues about a peer is only a wake-up, since a full queue drops it. Here the ``connected`` hook flags the new peer and wakes the module:
 
 .. code-block:: c
 
-   K_MUTEX_DEFINE(device_lock);
    K_SEM_DEFINE(device_wake, 0, 1);
-   static struct stow_client_peer* device;
    static atomic_t device_changed;
 
    static void on_connected(struct stow_client_peer* peer, int err)
    {
-       if (err != SUCCESS)
+       ARG_UNUSED(peer);
+       if (err == SUCCESS)
        {
-           return;
+           atomic_set(&device_changed, 1);
+           k_sem_give(&device_wake);
        }
-       k_mutex_lock(&device_lock, K_FOREVER);
-       stow_client_peer_unref(device);
-       stow_client_peer_ref(peer);
-       device = peer;
-       PASS_OWNERSHIP(peer);
-       k_mutex_unlock(&device_lock);
-
-       atomic_set(&device_changed, 1);
-       k_sem_give(&device_wake);
-   }
-
-   static void on_disconnected(struct stow_client_peer* peer)
-   {
-       k_mutex_lock(&device_lock, K_FOREVER);
-       if (device == peer)
-       {
-           stow_client_peer_unref(device);
-           device = NULL;
-       }
-       k_mutex_unlock(&device_lock);
    }
 
    STOW_CLIENT_CB_DEFINE(device_hooks) = {
        .client = &device_client,
        .connected = on_connected,
-       .disconnected = on_disconnected,
    };
 
-When it wakes and finds ``device_changed`` set, the module's thread takes its own reference to ``device`` under the lock, makes its requests on that reference, and then releases it with :any:`stow_client_peer_unref`. The examples below call that reference ``peer``.
+When it wakes and finds ``device_changed`` set, the module's thread takes a reference to the connected peer with :any:`stow_client_peer_find`, makes its requests on that reference, and then releases it with :any:`stow_client_peer_unref`. The examples below call that reference ``peer``:
+
+.. code-block:: c
+
+   if (atomic_clear(&device_changed) != 0)
+   {
+       struct stow_client_peer* peer = stow_client_peer_find(&device_link.connection);
+       if (peer != NULL)
+       {
+           /* Requests on peer */
+           stow_client_peer_unref(peer);
+       }
+   }
 
 Making Requests
 ===============

@@ -169,4 +169,6 @@ int peer_link_up(void) { return stow_cobs_transport_open(&link, STOW_ROLE_ANY); 
 
 int peer_link_connect(void) { return stow_client_open(&peer_client, &link.connection); }
 
+struct stow_client_peer* peer_link_find_peer(void) { return stow_client_peer_find(&link.connection); }
+
 void peer_link_down(void) { stow_cobs_transport_close(&link); }

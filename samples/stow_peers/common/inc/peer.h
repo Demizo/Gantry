@@ -45,6 +45,14 @@ int peer_link_up(void);
 int peer_link_connect(void);
 
 /**
+ * @brief Take a reference to the peer connected over the link
+ *
+ * @return The peer, or NULL while none is connected
+ * @acquires stow_client_peer return on-non-null
+ */
+struct stow_client_peer* peer_link_find_peer(void);
+
+/**
  * @brief The link went down; close its client and server sessions
  */
 void peer_link_down(void);

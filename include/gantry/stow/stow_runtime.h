@@ -174,6 +174,17 @@ void stow_runtime_close(struct stow_runtime* runtime, struct stow_connection* co
 void stow_session_close(struct stow_session* session);
 
 /**
+ * @brief Take a reference to a connection's open session on an instance
+ *
+ * @param runtime The instance
+ * @param connection The connection
+ *
+ * @return The session, or NULL when none is open
+ * @acquires stow_session return on-non-null
+ */
+struct stow_session* stow_runtime_find(struct stow_runtime* runtime, struct stow_connection* connection);
+
+/**
  * @brief Queue a message for a connection's session, or drop it when none is open
  *
  * @param runtime The instance

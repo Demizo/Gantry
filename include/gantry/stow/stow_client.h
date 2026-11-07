@@ -165,8 +165,8 @@ struct stow_client_peer_hello
  * @brief Hooks called on the client thread, registered with @ref STOW_CLIENT_CB_DEFINE
  *
  * @details Any hook may be NULL. The peer is borrowed for the duration of a hook; take a reference to keep it. Record
- * what the module needs in the hook itself, such as the peer reference or a flag, and treat anything queued from a hook
- * as a wake-up, since a full queue drops it.
+ * what the module needs in the hook itself, such as a flag, and treat anything queued from a hook as a wake-up, since a
+ * full queue drops it. The module's thread then finds the connected peer with @ref stow_client_peer_find.
  */
 struct stow_client_cb
 {
@@ -251,6 +251,19 @@ int stow_client_open(const struct stow_client* client, struct stow_connection* c
 void stow_client_close(struct stow_connection* connection);
 
 /**
+ * @brief Take a reference to the peer connected on a connection
+ *
+ * @details It returns whichever peer is connected now, so a module that must notice a reconnect keeps a flag, set in
+ * its connected hook.
+ *
+ * @param connection The connection
+ *
+ * @return The peer, or NULL unless the connection's client session has a connected peer
+ * @acquires stow_client_peer return on-non-null
+ */
+struct stow_client_peer* stow_client_peer_find(struct stow_connection* connection);
+
+/**
  * @brief Take a reference to a peer, keeping it valid after a hook or callback returns
  *
  * @details Take it while the peer is borrowed or already referenced.
@@ -267,24 +280,6 @@ void stow_client_peer_ref(struct stow_client_peer* peer);
  * @releases stow_client_peer peer
  */
 void stow_client_peer_unref(struct stow_client_peer* peer);
-
-/**
- * @brief Get the client a peer's session belongs to
- *
- * @param peer The peer
- *
- * @return The client
- */
-const struct stow_client* stow_client_peer_client(struct stow_client_peer* peer);
-
-/**
- * @brief Get the connection a peer's session is on
- *
- * @param peer The peer
- *
- * @return The connection
- */
-struct stow_connection* stow_client_peer_connection(struct stow_client_peer* peer);
 
 /**
  * @brief Read what a connected peer reported in its Hello Response

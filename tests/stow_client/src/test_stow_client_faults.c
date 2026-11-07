@@ -298,3 +298,33 @@ ZTEST(stow_client_faults, test_a_peer_that_cannot_be_verified_is_reported_and_cl
     zassert_equal(event.err, 0);
     test_disconnect(&silent, event.peer);
 }
+
+ZTEST(stow_client_faults, test_only_a_connected_peer_is_found_by_its_connection)
+{
+    struct stow_client_peer* found = stow_client_peer_find(&link.client_end);
+    zassert_equal_ptr(found, peer);
+    stow_client_peer_unref(found);
+
+    struct test_link verifying;
+    test_link_init(&verifying, &test_peer_client);
+    atomic_set(&verifying.hold_responses, 1);
+    zassert_equal(stow_connection_open(&verifying.server_end, &verifying.to_client, STOW_ROLE_GUEST), 0);
+    zassert_equal(test_open_client(&verifying), 0);
+    test_await_held(1);
+    found = stow_client_peer_find(&verifying.client_end);
+    zassert_is_null(found, "found a peer being verified");
+    stow_client_peer_unref(found);
+    test_link_close(&verifying);
+    test_release_held();
+    struct test_hook_event event = test_next_hook(TEST_WAIT);
+    zassert_equal(event.hook, TEST_HOOK_CONNECTED);
+    zassert_equal(event.err, -ENOTCONN);
+    struct stow_client_peer* unverified = event.peer;
+    stow_client_peer_unref(unverified);
+
+    test_close_client(&link);
+    zassert_equal(test_next_hook(TEST_WAIT).hook, TEST_HOOK_DISCONNECTED);
+    found = stow_client_peer_find(&link.client_end);
+    zassert_is_null(found, "found a closed peer");
+    stow_client_peer_unref(found);
+}

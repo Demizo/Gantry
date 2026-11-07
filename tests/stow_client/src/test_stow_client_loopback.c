@@ -345,10 +345,10 @@ ZTEST(stow_client_loopback, test_an_event_kept_after_its_peer_closes_is_released
 
     event_t* event = NULL;
     zassert_equal(test_next_update(TEST_WAIT, &event), 0);
+    const struct stow_client_update_payload* update = (const struct stow_client_update_payload*)event->data.buf;
+    zassert_equal_ptr(update->peer, other);
     test_disconnect(&other_link, other);
 
-    const struct stow_client_update_payload* update = (const struct stow_client_update_payload*)event->data.buf;
-    zassert_equal_ptr(stow_client_peer_connection(update->peer), &other_link.client_end);
     zassert_str_equal(((const peer_Point_t*)update->value.value.data.raw_value)->label, "closed");
     event_unref(event);
 

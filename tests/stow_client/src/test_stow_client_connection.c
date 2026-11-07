@@ -113,8 +113,10 @@ static struct stow_client_peer* open_client(struct end* end)
     struct test_hook_event event = test_next_hook(TEST_WAIT);
     zassert_equal(event.hook, TEST_HOOK_CONNECTED);
     zassert_equal(event.err, 0, "connected with %d", event.err);
-    zassert_equal_ptr(stow_client_peer_connection(event.peer), &end->cobs.connection);
     struct stow_client_peer* peer = event.peer;
+    struct stow_client_peer* found = stow_client_peer_find(&end->cobs.connection);
+    zassert_equal_ptr(found, peer);
+    stow_client_peer_unref(found);
     PASS_OWNERSHIP(peer);
     return peer;
 }

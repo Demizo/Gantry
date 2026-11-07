@@ -14,13 +14,14 @@ LIB = REPO / "lib"
 SAMPLE_SRC = REPO / "samples" / "example_app" / "src"
 SAMPLE_INC = REPO / "samples" / "example_app" / "inc"
 CONTROLLER_SRC = REPO / "samples" / "stow_peers" / "controller" / "src"
+PEERS_INC = REPO / "samples" / "stow_peers" / "common" / "inc"
 STOW_SCHEMA = REPO / "tests" / "stow" / "stow.yaml"
 
 
 def _annotations_with(include_dir: Path):
     """Annotations from the same places as `just check`, the checked trees included."""
     registry, findings = load_annotations(
-        [BUNDLED_ANNOTATIONS, include_dir, SAMPLE_INC, LIB, SAMPLE_SRC]
+        [BUNDLED_ANNOTATIONS, include_dir, SAMPLE_INC, LIB, SAMPLE_SRC, PEERS_INC]
     )
     assert findings == []
     return registry

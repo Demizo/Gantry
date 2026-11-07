@@ -404,6 +404,18 @@ void stow_session_close(struct stow_session* session)
     }
 }
 
+struct stow_session* stow_runtime_find(struct stow_runtime* runtime, struct stow_connection* connection)
+{
+    k_spinlock_key_t key = k_spin_lock(&runtime->lock);
+    struct stow_session* session = find_session(runtime, connection);
+    if (session != NULL)
+    {
+        stow_session_ref(session);
+    }
+    k_spin_unlock(&runtime->lock, key);
+    return session;
+}
+
 void stow_runtime_receive(struct stow_runtime* runtime, struct stow_connection* connection, struct net_buf* buf)
 {
     struct stow_runtime_entry entry = { .kind = STOW_RUNTIME_MESSAGE };
