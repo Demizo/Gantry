@@ -12,7 +12,7 @@ config STOW_TYPES_LOG_LEVEL
 config STOW_COBS_TRANSPORT
     bool "Raw COBS Stow transport"
     default n
-    depends on STOW_PROTOCOL || STOW_CLIENT
+    depends on STOW_SERVER || STOW_CLIENT
     select GANTRY_COBS_FRAMER
     select COBS
     help

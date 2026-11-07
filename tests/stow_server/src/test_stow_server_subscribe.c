@@ -24,7 +24,7 @@ static void after_each(void* fixture)
     test_drain_captures();
 }
 
-ZTEST_SUITE(stow_protocol_subscribe, NULL, NULL, before_each, after_each, NULL);
+ZTEST_SUITE(stow_server_subscribe, NULL, NULL, before_each, after_each, NULL);
 
 /**
  * @brief Submit a Subscribe request and verify it returns OK
@@ -46,7 +46,7 @@ static void subscribe_ok(struct stow_connection* connection, uint32_t item_id)
     net_buf_unref(cap.buf);
 }
 
-ZTEST(stow_protocol_subscribe, test_multi_session_subscribe_fans_out_to_both)
+ZTEST(stow_server_subscribe, test_multi_session_subscribe_fans_out_to_both)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     test_open(&connection_b, STOW_ROLE_GUEST);
@@ -76,7 +76,7 @@ ZTEST(stow_protocol_subscribe, test_multi_session_subscribe_fans_out_to_both)
     zassert_true(got_b);
 }
 
-ZTEST(stow_protocol_subscribe, test_session_close_removes_subscription)
+ZTEST(stow_server_subscribe, test_session_close_removes_subscription)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     test_open(&connection_b, STOW_ROLE_GUEST);
@@ -101,14 +101,14 @@ ZTEST(stow_protocol_subscribe, test_session_close_removes_subscription)
     zassert_is_null(cap.buf, "did not expect another update");
 }
 
-ZTEST(stow_protocol_subscribe, test_auth_drop_auto_revokes_subscription)
+ZTEST(stow_server_subscribe, test_auth_drop_auto_revokes_subscription)
 {
     // Start with SESSION role so we can subscribe to TestSessionInt
     test_open(&connection_a, STOW_ROLE_SESSION);
     subscribe_ok(&connection_a, STOW_ID_TEST_SESSION_INT);
 
     // Switch role to GUEST
-    zassert_equal(stow_protocol_set_roles(&connection_a, STOW_ROLE_GUEST), 0);
+    zassert_equal(stow_server_set_roles(&connection_a, STOW_ROLE_GUEST), 0);
     test_sync();
     test_drain_captures();
 
@@ -121,14 +121,14 @@ ZTEST(stow_protocol_subscribe, test_auth_drop_auto_revokes_subscription)
     zassert_is_null(cap.buf, "role-revoked subscription should not receive updates");
 }
 
-ZTEST(stow_protocol_subscribe, test_auth_raise_does_not_resubscribe)
+ZTEST(stow_server_subscribe, test_auth_raise_does_not_resubscribe)
 {
     test_open(&connection_a, STOW_ROLE_SESSION);
     subscribe_ok(&connection_a, STOW_ID_TEST_SESSION_INT);
 
     // Drop then raise back, subscription should remain revoked
-    zassert_equal(stow_protocol_set_roles(&connection_a, STOW_ROLE_GUEST), 0);
-    zassert_equal(stow_protocol_set_roles(&connection_a, STOW_ROLE_SESSION), 0);
+    zassert_equal(stow_server_set_roles(&connection_a, STOW_ROLE_GUEST), 0);
+    zassert_equal(stow_server_set_roles(&connection_a, STOW_ROLE_SESSION), 0);
     test_sync();
     test_drain_captures();
 

@@ -10,7 +10,7 @@
 #include <gantry/stow/stow.h>
 #include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
-#include <gantry/stow/stow_protocol.h>
+#include <gantry/stow/stow_server.h>
 #include <gantry/stow/stow_transport.h>
 #include <generated_stow_items.h>
 #include <stdint.h>
@@ -25,9 +25,9 @@
 #include "test_settle.h"
 
 /**
- * @brief Sessions available to tests; one slot is reserved for @ref test_sync
+ * @brief Connections available to tests; one slot is reserved for @ref test_sync
  */
-#define TEST_FREE_SESSIONS (CONFIG_STOW_PROTOCOL_MAX_SESSIONS - 1)
+#define TEST_FREE_CONNECTIONS (CONFIG_STOW_SERVER_MAX_CONNECTIONS - 1)
 
 /**
  * @brief Size of each buffer in the shared test pools
@@ -99,7 +99,7 @@ void test_refuse_sends(bool refuse);
 void test_block_sends(bool block);
 
 /**
- * @brief Wait until the protocol thread is blocked inside send
+ * @brief Wait until the server thread is blocked inside send
  */
 void test_await_blocked_send(void);
 
@@ -115,13 +115,13 @@ void test_open(struct stow_connection* connection, stow_role_t roles);
  * @brief Allocate an RX net_buf from the shared test pool
  *
  * @details The caller writes CBOR bytes into the buf using net_buf_add and
- * passes it to a connection. The protocol takes its own
+ * passes it to a connection. The server takes its own
  * reference; the caller should net_buf_unref after submitting.
  */
 struct net_buf* test_alloc_rx(void);
 
 /**
- * @brief Submit a hand-crafted CBOR request to the protocol
+ * @brief Submit a hand-crafted CBOR request to the server
  *
  * @param connection Connection the request arrives on
  * @param data Encoded CBOR bytes
@@ -144,10 +144,10 @@ struct test_capture test_await_tx(k_timeout_t timeout);
 void test_drain_captures(void);
 
 /**
- * @brief Force the protocol thread to flush pending events
+ * @brief Force the server thread to flush pending events
  *
  * @details Sends a Hello request on a dedicated session and waits for its
- * response below the protocol thread's priority, so the thread is idle on return.
+ * response below the server thread's priority, so the thread is idle on return.
  */
 void test_sync(void);
 

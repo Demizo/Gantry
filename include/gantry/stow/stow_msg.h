@@ -25,7 +25,7 @@
 #include <zephyr/sys/util.h>
 
 /**
- * @addtogroup stow_protocol
+ * @addtogroup stow_server
  * @{
  */
 

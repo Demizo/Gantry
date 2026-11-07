@@ -23,7 +23,7 @@ struct stow_connection;
 /**
  * @brief The server's sessions, one per open connection, in a build with a server
  */
-extern struct stow_runtime stow_protocol_runtime;
+extern struct stow_runtime stow_server_runtime;
 
 /**
  * @brief The client's sessions, one per connection a client opened on

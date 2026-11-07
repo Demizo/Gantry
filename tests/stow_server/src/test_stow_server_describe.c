@@ -62,7 +62,7 @@ static void after_each(void* fixture)
     test_drain_captures();
 }
 
-ZTEST_SUITE(stow_protocol_describe, NULL, NULL, before_each, after_each, NULL);
+ZTEST_SUITE(stow_server_describe, NULL, NULL, before_each, after_each, NULL);
 
 /**
  * @brief Encode a Describe request, filtered by item names when @p names is not NULL
@@ -193,7 +193,7 @@ static size_t parse_chunk(const uint8_t* chunk, size_t len, uint32_t* ids)
     return count;
 }
 
-ZTEST(stow_protocol_describe, test_describe_two_sessions_independent)
+ZTEST(stow_server_describe, test_describe_two_sessions_independent)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     test_open(&connection_b, STOW_ROLE_GUEST);
@@ -217,7 +217,7 @@ ZTEST(stow_protocol_describe, test_describe_two_sessions_independent)
     zassert_mem_equal(chunk_a, chunk_b, len_a);
 }
 
-ZTEST(stow_protocol_describe, test_filter_chunks_over_matching_items)
+ZTEST(stow_server_describe, test_filter_chunks_over_matching_items)
 {
     narrow_transport.send = test_transport.send;
     zassert_equal(stow_connection_open(&connection_a, &narrow_transport, STOW_ROLE_GUEST), 0);
@@ -249,7 +249,7 @@ ZTEST(stow_protocol_describe, test_filter_chunks_over_matching_items)
     zassert_equal(ids[2], STOW_ID_TEST_LONG_STRING);
 }
 
-ZTEST(stow_protocol_describe, test_session_on_too_small_a_transport_asserts)
+ZTEST(stow_server_describe, test_session_on_too_small_a_transport_asserts)
 {
     atomic_clear(&g_asserts);
     atomic_set(&g_expect_assert, 1);
@@ -261,7 +261,7 @@ ZTEST(stow_protocol_describe, test_session_on_too_small_a_transport_asserts)
     zassert_true(atomic_get(&g_asserts) > 0, "no description was found too large");
 }
 
-ZTEST(stow_protocol_describe, test_session_on_a_large_enough_transport_does_not_assert)
+ZTEST(stow_server_describe, test_session_on_a_large_enough_transport_does_not_assert)
 {
     atomic_clear(&g_asserts);
     atomic_set(&g_expect_assert, 1);
@@ -273,7 +273,7 @@ ZTEST(stow_protocol_describe, test_session_on_a_large_enough_transport_does_not_
     zassert_equal(atomic_get(&g_asserts), 0);
 }
 
-ZTEST(stow_protocol_describe, test_item_too_large_for_an_empty_response_is_too_large)
+ZTEST(stow_server_describe, test_item_too_large_for_an_empty_response_is_too_large)
 {
     atomic_set(&g_expect_assert, 1);
     zassert_equal(stow_connection_open(&small_connection, &small_transport, STOW_ROLE_GUEST), 0);

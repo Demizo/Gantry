@@ -77,7 +77,7 @@ static void after_each(void* fixture)
     }
 }
 
-ZTEST_SUITE(stow_protocol_transport, NULL, NULL, before_each, after_each, NULL);
+ZTEST_SUITE(stow_server_transport, NULL, NULL, before_each, after_each, NULL);
 
 static uint32_t response_code(struct net_buf* buf)
 {
@@ -87,7 +87,7 @@ static uint32_t response_code(struct net_buf* buf)
     return cmd;
 }
 
-ZTEST(stow_protocol_transport, test_refused_response_is_dropped_and_next_request_answered)
+ZTEST(stow_server_transport, test_refused_response_is_dropped_and_next_request_answered)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     test_refuse_sends(true);
@@ -110,7 +110,7 @@ ZTEST(stow_protocol_transport, test_refused_response_is_dropped_and_next_request
     net_buf_unref(cap.buf);
 }
 
-ZTEST(stow_protocol_transport, test_close_is_not_lost_when_queue_is_full)
+ZTEST(stow_server_transport, test_close_is_not_lost_when_queue_is_full)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     test_open(&connection_b, STOW_ROLE_GUEST);
@@ -120,7 +120,7 @@ ZTEST(stow_protocol_transport, test_close_is_not_lost_when_queue_is_full)
     test_block_sends(true);
     zassert_equal(test_submit_rx(&connection_b, req, len), 0);
     test_await_blocked_send();
-    for (int i = 0; i < CONFIG_STOW_PROTOCOL_QUEUE_SIZE; i++)
+    for (int i = 0; i < CONFIG_STOW_SERVER_QUEUE_SIZE; i++)
     {
         zassert_equal(test_submit_rx(&connection_b, req, len), 0);
     }
@@ -132,7 +132,7 @@ ZTEST(stow_protocol_transport, test_close_is_not_lost_when_queue_is_full)
     zassert_equal(stow_connection_open(&connection_a, &test_transport, STOW_ROLE_GUEST), 0);
 }
 
-ZTEST(stow_protocol_transport, test_closing_session_gets_no_output)
+ZTEST(stow_server_transport, test_closing_session_gets_no_output)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     test_open(&connection_b, STOW_ROLE_GUEST);
@@ -162,7 +162,7 @@ ZTEST(stow_protocol_transport, test_closing_session_gets_no_output)
     zassert_is_null(test_await_tx(K_MSEC(50)).buf, "a closing session received output");
 }
 
-ZTEST(stow_protocol_transport, test_session_uses_its_own_transport)
+ZTEST(stow_server_transport, test_session_uses_its_own_transport)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     zassert_equal(stow_connection_open(&connection_b, &other_transport, STOW_ROLE_GUEST), 0);
@@ -180,12 +180,12 @@ ZTEST(stow_protocol_transport, test_session_uses_its_own_transport)
     zassert_is_null(test_await_tx(K_MSEC(50)).buf, "response leaked onto another transport");
 }
 
-ZTEST(stow_protocol_transport, test_open_without_transport_is_rejected)
+ZTEST(stow_server_transport, test_open_without_transport_is_rejected)
 {
     zassert_equal(stow_connection_open(&connection_a, NULL, STOW_ROLE_GUEST), -EINVAL);
 }
 
-ZTEST(stow_protocol_transport, test_open_without_send_or_pool_is_rejected)
+ZTEST(stow_server_transport, test_open_without_send_or_pool_is_rejected)
 {
     struct stow_transport incomplete = test_transport;
     incomplete.send = NULL;
@@ -196,14 +196,14 @@ ZTEST(stow_protocol_transport, test_open_without_send_or_pool_is_rejected)
     zassert_equal(stow_connection_open(&connection_a, &incomplete, STOW_ROLE_GUEST), -EINVAL);
 }
 
-ZTEST(stow_protocol_transport, test_open_with_variable_size_pool_is_rejected)
+ZTEST(stow_server_transport, test_open_with_variable_size_pool_is_rejected)
 {
     struct stow_transport variable = test_transport;
     variable.pool = &variable_pool;
     zassert_equal(stow_connection_open(&connection_a, &variable, STOW_ROLE_GUEST), -EINVAL);
 }
 
-ZTEST(stow_protocol_transport, test_open_with_no_room_after_headroom_and_tailroom_is_rejected)
+ZTEST(stow_server_transport, test_open_with_no_room_after_headroom_and_tailroom_is_rejected)
 {
     struct stow_transport cramped = test_transport;
     cramped.headroom = TEST_BUF_DATA_SIZE;
@@ -211,7 +211,7 @@ ZTEST(stow_protocol_transport, test_open_with_no_room_after_headroom_and_tailroo
     zassert_equal(stow_connection_open(&connection_a, &cramped, STOW_ROLE_GUEST), -EINVAL);
 }
 
-ZTEST(stow_protocol_transport, test_a_connection_drives_the_session_lifecycle)
+ZTEST(stow_server_transport, test_a_connection_drives_the_session_lifecycle)
 {
     struct stow_connection* connection = &connection_a;
     zassert_equal(stow_connection_open(connection, &test_transport, STOW_ROLE_GUEST), 0);
@@ -260,7 +260,7 @@ static void expect_hello(uint32_t tag)
     net_buf_unref(cap.buf);
 }
 
-ZTEST(stow_protocol_transport, test_request_without_a_response_buffer_is_dropped)
+ZTEST(stow_server_transport, test_request_without_a_response_buffer_is_dropped)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     hoard_tx_buffers();
@@ -274,14 +274,14 @@ ZTEST(stow_protocol_transport, test_request_without_a_response_buffer_is_dropped
     expect_hello(5);
 }
 
-ZTEST(stow_protocol_transport, test_request_is_dropped_when_queue_is_full)
+ZTEST(stow_server_transport, test_request_is_dropped_when_queue_is_full)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
 
     test_block_sends(true);
     submit_hello(&connection_a, 6);
     test_await_blocked_send();
-    for (int i = 0; i < CONFIG_STOW_PROTOCOL_QUEUE_SIZE; i++)
+    for (int i = 0; i < CONFIG_STOW_SERVER_QUEUE_SIZE; i++)
     {
         submit_hello(&connection_a, 7);
     }
@@ -289,7 +289,7 @@ ZTEST(stow_protocol_transport, test_request_is_dropped_when_queue_is_full)
     test_block_sends(false);
 
     expect_hello(6);
-    for (int i = 0; i < CONFIG_STOW_PROTOCOL_QUEUE_SIZE; i++)
+    for (int i = 0; i < CONFIG_STOW_SERVER_QUEUE_SIZE; i++)
     {
         expect_hello(7);
     }
@@ -331,7 +331,7 @@ static void expect_test_int_update(int32_t expected)
     net_buf_unref(cap.buf);
 }
 
-ZTEST(stow_protocol_transport, test_refused_update_is_dropped_and_not_retried)
+ZTEST(stow_server_transport, test_refused_update_is_dropped_and_not_retried)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     subscribe_test_int(&connection_a);
@@ -347,7 +347,7 @@ ZTEST(stow_protocol_transport, test_refused_update_is_dropped_and_not_retried)
     expect_test_int_update(2);
 }
 
-ZTEST(stow_protocol_transport, test_update_that_cannot_be_queued_is_dropped)
+ZTEST(stow_server_transport, test_update_that_cannot_be_queued_is_dropped)
 {
     test_open(&connection_a, STOW_ROLE_GUEST);
     subscribe_test_int(&connection_a);
@@ -355,7 +355,7 @@ ZTEST(stow_protocol_transport, test_update_that_cannot_be_queued_is_dropped)
     test_block_sends(true);
     submit_hello(&connection_a, 9);
     test_await_blocked_send();
-    for (int i = 0; i < CONFIG_STOW_PROTOCOL_QUEUE_SIZE; i++)
+    for (int i = 0; i < CONFIG_STOW_SERVER_QUEUE_SIZE; i++)
     {
         submit_hello(&connection_a, 10);
     }
@@ -363,7 +363,7 @@ ZTEST(stow_protocol_transport, test_update_that_cannot_be_queued_is_dropped)
     test_block_sends(false);
 
     expect_hello(9);
-    for (int i = 0; i < CONFIG_STOW_PROTOCOL_QUEUE_SIZE; i++)
+    for (int i = 0; i < CONFIG_STOW_SERVER_QUEUE_SIZE; i++)
     {
         expect_hello(10);
     }

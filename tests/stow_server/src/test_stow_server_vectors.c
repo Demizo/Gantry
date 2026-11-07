@@ -32,7 +32,7 @@ static void* setup(void)
     return NULL;
 }
 
-ZTEST_SUITE(stow_protocol_vectors, NULL, setup, before_each, after_each, NULL);
+ZTEST_SUITE(stow_server_vectors, NULL, setup, before_each, after_each, NULL);
 
 static stow_role_t role_mask(const struct protocol_vector* vector)
 {
@@ -89,7 +89,7 @@ static void play(const struct protocol_vector* vector)
 }
 
 #define PLAY(name) \
-    ZTEST(stow_protocol_vectors, test_##name) { play(&stow_vector_##name); }
+    ZTEST(stow_server_vectors, test_##name) { play(&stow_vector_##name); }
 
 STOW_EXCHANGES(PLAY)
 STOW_MALFORMED(PLAY)

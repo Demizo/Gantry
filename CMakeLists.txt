@@ -55,7 +55,7 @@ if(CONFIG_GANTRY_BUILD_LIBRARY)
     )
   endif()
 
-  if(CONFIG_STOW_PROTOCOL OR CONFIG_STOW_CLIENT)
+  if(CONFIG_STOW_SERVER OR CONFIG_STOW_CLIENT)
     zephyr_library_sources(
       lib/stow/stow_connection.c
       lib/stow/stow_msg.c
@@ -83,9 +83,9 @@ if(CONFIG_GANTRY_BUILD_LIBRARY)
       lib/stow/stow_storage.c
     )
 
-    if(CONFIG_STOW_PROTOCOL)
+    if(CONFIG_STOW_SERVER)
       zephyr_library_sources(
-        lib/stow/stow_protocol.c
+        lib/stow/stow_server.c
       )
     endif()
 

@@ -10,7 +10,7 @@
 #include <gantry/stow/stow.h>
 #include <gantry/stow/stow_client.h>
 #include <gantry/stow/stow_connection.h>
-#include <gantry/stow/stow_protocol.h>
+#include <gantry/stow/stow_server.h>
 #include <gantry/stow/stow_transport.h>
 #include <generated_peer_stow_client.h>
 #include <generated_stow_enums.h>

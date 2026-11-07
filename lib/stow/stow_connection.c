@@ -84,9 +84,9 @@ int stow_connection_open(struct stow_connection* connection, struct stow_transpo
     if (ret == SUCCESS)
     {
         connection->transport = transport;
-        if (IS_ENABLED(CONFIG_STOW_PROTOCOL))
+        if (IS_ENABLED(CONFIG_STOW_SERVER))
         {
-            ret = stow_runtime_open(&stow_protocol_runtime, connection, UINT_TO_POINTER(roles));
+            ret = stow_runtime_open(&stow_server_runtime, connection, UINT_TO_POINTER(roles));
         }
         connection->open = (ret == SUCCESS);
     }
@@ -102,9 +102,9 @@ void stow_connection_close(struct stow_connection* connection)
     {
         stow_runtime_close(&stow_client_runtime, connection);
     }
-    if (IS_ENABLED(CONFIG_STOW_PROTOCOL))
+    if (IS_ENABLED(CONFIG_STOW_SERVER))
     {
-        stow_runtime_close(&stow_protocol_runtime, connection);
+        stow_runtime_close(&stow_server_runtime, connection);
     }
     k_spin_unlock(&connection->lock, key);
 }
@@ -117,9 +117,9 @@ void stow_connection_receive(struct stow_connection* connection, struct net_buf*
     bool to_server = code >= STOW_MSG_COUNT || stow_msg_is_request(code);
 
     struct stow_runtime* runtime = NULL;
-    if (to_server && IS_ENABLED(CONFIG_STOW_PROTOCOL))
+    if (to_server && IS_ENABLED(CONFIG_STOW_SERVER))
     {
-        runtime = &stow_protocol_runtime;
+        runtime = &stow_server_runtime;
     }
     else if (!to_server && IS_ENABLED(CONFIG_STOW_CLIENT))
     {

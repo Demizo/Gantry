@@ -24,7 +24,7 @@ static void after_each(void* fixture)
     stow_init();
 }
 
-ZTEST_SUITE(stow_protocol_errors, NULL, NULL, before_each, after_each, NULL);
+ZTEST_SUITE(stow_server_errors, NULL, NULL, before_each, after_each, NULL);
 
 static struct test_error exchange_error(const uint8_t* request, size_t len)
 {
@@ -38,7 +38,7 @@ static struct test_error exchange_error(const uint8_t* request, size_t len)
     return error;
 }
 
-ZTEST(stow_protocol_errors, test_oversized_response_is_too_large)
+ZTEST(stow_server_errors, test_oversized_response_is_too_large)
 {
     char long_value[351];
     memset(long_value, 'x', sizeof(long_value) - 1);
@@ -54,7 +54,7 @@ ZTEST(stow_protocol_errors, test_oversized_response_is_too_large)
     zassert_equal(error.item, STOW_ID_TEST_LONG_STRING);
 }
 
-ZTEST(stow_protocol_errors, test_set_allocation_failure_returns_out_of_memory)
+ZTEST(stow_server_errors, test_set_allocation_failure_returns_out_of_memory)
 {
     uint8_t req[16];
     zcbor_state_t enc[4];

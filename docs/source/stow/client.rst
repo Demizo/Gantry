@@ -4,7 +4,7 @@ Reading Another Device's Stow
 
 The Stow client lets firmware get, set and subscribe to the items of a peer device's Stow, over a connection to that peer's Stow server. Values are the same ``data_value_t`` as local Stow items.
 
-The client is enabled with ``CONFIG_STOW_CLIENT``, independently of the local Stow (``CONFIG_GANTRY_STOW``) and the server (``CONFIG_STOW_PROTOCOL``). A client-only build, with ``CONFIG_GANTRY_STOW=n``, needs no ``stow.yaml`` of its own.
+The client is enabled with ``CONFIG_STOW_CLIENT``, independently of the local Stow (``CONFIG_GANTRY_STOW``) and the server (``CONFIG_STOW_SERVER``). A client-only build, with ``CONFIG_GANTRY_STOW=n``, needs no ``stow.yaml`` of its own.
 
 Building Against a Peer
 =======================

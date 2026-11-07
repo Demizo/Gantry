@@ -22,9 +22,9 @@ static void after_each(void* fixture)
     test_drain_captures();
 }
 
-ZTEST_SUITE(stow_protocol_netbuf, NULL, NULL, before_each, after_each, NULL);
+ZTEST_SUITE(stow_server_netbuf, NULL, NULL, before_each, after_each, NULL);
 
-ZTEST(stow_protocol_netbuf, test_response_has_reserved_headroom_and_tailroom)
+ZTEST(stow_server_netbuf, test_response_has_reserved_headroom_and_tailroom)
 {
     test_open(&connection, STOW_ROLE_GUEST);
 
@@ -49,7 +49,7 @@ ZTEST(stow_protocol_netbuf, test_response_has_reserved_headroom_and_tailroom)
     net_buf_unref(cap.buf);
 }
 
-ZTEST(stow_protocol_netbuf, test_app_can_prepend_headers_and_append_footers)
+ZTEST(stow_server_netbuf, test_app_can_prepend_headers_and_append_footers)
 {
     test_open(&connection, STOW_ROLE_GUEST);
 
@@ -93,7 +93,7 @@ ZTEST(stow_protocol_netbuf, test_app_can_prepend_headers_and_append_footers)
     net_buf_unref(cap.buf);
 }
 
-ZTEST(stow_protocol_netbuf, test_hello_reports_the_largest_message_a_buffer_holds)
+ZTEST(stow_server_netbuf, test_hello_reports_the_largest_message_a_buffer_holds)
 {
     test_open(&connection, STOW_ROLE_GUEST);
 

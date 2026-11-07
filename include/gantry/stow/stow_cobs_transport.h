@@ -26,7 +26,7 @@
 #include <zephyr/sys/atomic.h>
 
 /**
- * @addtogroup stow_protocol
+ * @addtogroup stow_server
  * @{
  */
 

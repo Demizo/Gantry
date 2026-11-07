@@ -227,7 +227,7 @@ def test_sending_an_outgoing_message_twice_is_reported(tmp_path, library_annotat
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_protocol.c",
+        LIB / "stow" / "stow_server.c",
         f"&out.writer);\n    {send}",
         f"&out.writer);\n    (void)stow_outgoing_send(&out);\n    {send}",
     )
@@ -241,7 +241,7 @@ def test_an_outgoing_message_neither_sent_nor_dropped_is_reported(
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_protocol.c",
+        LIB / "stow" / "stow_server.c",
         "stow_outgoing_drop(&out);",
         "",
     )
@@ -271,7 +271,7 @@ def test_a_loop_path_that_skips_handing_back_an_input_is_reported(
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_protocol.c",
+        LIB / "stow" / "stow_server.c",
         done,
         "        if (input.kind == STOW_RUNTIME_WORK)\n"
         "        {\n"
@@ -301,7 +301,7 @@ def test_handing_back_an_input_twice_is_reported(tmp_path, library_annotations):
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_protocol.c",
+        LIB / "stow" / "stow_server.c",
         done,
         done + done,
     )
@@ -313,7 +313,7 @@ def test_keeping_a_set_entry_is_reported(tmp_path, library_annotations):
     findings = _check_mutated(
         tmp_path,
         library_annotations,
-        LIB / "stow" / "stow_protocol.c",
+        LIB / "stow" / "stow_server.c",
         "ret = apply(session, &entry);\n            stow_msg_entry_release(&entry);",
         "ret = apply(session, &entry);",
     )

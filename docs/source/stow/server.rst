@@ -9,12 +9,12 @@ Enabling the Server
 
 .. code-block:: kconfig
 
-   CONFIG_STOW_PROTOCOL=y
+   CONFIG_STOW_SERVER=y
 
    # Frames Stow messages over a byte stream such as a UART
    CONFIG_STOW_COBS_TRANSPORT=y
 
-The server starts its thread at boot. The app opens a connection for each client that connects, and each open connection is one session of the server, up to ``CONFIG_STOW_PROTOCOL_MAX_SESSIONS``.
+The server starts its thread at boot. The app opens a connection for each client that connects, up to ``CONFIG_STOW_SERVER_MAX_CONNECTIONS`` at once.
 
 Serving a UART
 ==============
@@ -72,11 +72,11 @@ A link that comes and goes, such as a cable or a radio, opens the connection whe
 Changing Roles
 ==============
 
-A connection opens with the roles the link grants, such as none for a client that has not authenticated. When the client authenticates in-band, for example by writing a password item, the app grants it new roles with :any:`stow_protocol_set_roles`:
+A connection opens with the roles the link grants, such as none for a client that has not authenticated. When the client authenticates in-band, for example by writing a password item, the app grants it new roles with :any:`stow_server_set_roles`:
 
 .. code-block:: c
 
-   stow_protocol_set_roles(&uart_link.connection, STOW_ROLE_USER | STOW_ROLE_DEVELOPER);
+   stow_server_set_roles(&uart_link.connection, STOW_ROLE_USER | STOW_ROLE_DEVELOPER);
 
 The server revokes the subscriptions the new roles can no longer read.
 
@@ -92,5 +92,5 @@ A transport for another link embeds a :any:`stow_transport`, which names the fun
 API Reference
 =============
 
-.. doxygengroup:: stow_protocol
+.. doxygengroup:: stow_server
    :content-only:

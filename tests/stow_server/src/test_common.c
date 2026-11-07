@@ -126,7 +126,7 @@ void test_sync(void)
 
     k_tid_t self = k_current_get();
     int priority = k_thread_priority_get(self);
-    k_thread_priority_set(self, CONFIG_STOW_PROTOCOL_THREAD_PRIORITY + 1);
+    k_thread_priority_set(self, CONFIG_STOW_SERVER_THREAD_PRIORITY + 1);
 
     int ret = test_submit_rx(&g_sync_connection, buf, (size_t)len);
     struct net_buf* response = NULL;

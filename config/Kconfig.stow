@@ -45,46 +45,46 @@ config STOW_CALLBACK_TIME_BUDGET_US
     default 200
     depends on STOW_CALLBACK_TIME_ASSERT
 
-menuconfig STOW_PROTOCOL
-    bool "Enable the Stow protocol module"
+menuconfig STOW_SERVER
+    bool "Enable the Stow server"
     default n
     select NET_BUF
     help
-      Enables the Stow protocol thread. The protocol
-      orchestrates external sessions, mapping CBOR-encoded protocol
-      messages to internal Stow API calls. Outgoing messages are
-      produced as net_bufs so the consuming application can prepend
-      headers and append footers without copying.
+      Enables the Stow server thread. The server answers each open
+      connection, mapping CBOR-encoded protocol messages to internal
+      Stow API calls. Outgoing messages are produced as net_bufs so the
+      consuming application can prepend headers and append footers
+      without copying.
 
-if STOW_PROTOCOL
+if STOW_SERVER
 
-config STOW_PROTOCOL_LOG_LEVEL
-    int "Stow protocol log level"
+config STOW_SERVER_LOG_LEVEL
+    int "Stow server log level"
     default 3
 
-config STOW_PROTOCOL_THREAD_STACK_SIZE
-    int "Stow protocol thread stack size"
+config STOW_SERVER_THREAD_STACK_SIZE
+    int "Stow server thread stack size"
     default 4096
 
-config STOW_PROTOCOL_THREAD_PRIORITY
-    int "Stow protocol thread priority"
+config STOW_SERVER_THREAD_PRIORITY
+    int "Stow server thread priority"
     default 7
 
-config STOW_PROTOCOL_QUEUE_SIZE
-    int "Stow protocol queue size"
+config STOW_SERVER_QUEUE_SIZE
+    int "Stow server queue size"
     default 16
 
-config STOW_PROTOCOL_MAX_SESSIONS
-    int "Maximum concurrent Stow protocol sessions"
+config STOW_SERVER_MAX_CONNECTIONS
+    int "Maximum connections open with the Stow server at once"
     default 4
 
-config STOW_PROTOCOL_RESPONSE_CHECK
+config STOW_SERVER_RESPONSE_CHECK
     bool "Check that a transport's responses can hold every description and Hello"
     default y if DEBUG
     depends on ASSERT
     help
-      After a session opens, the protocol thread encodes every item's
+      After a session opens, the server thread encodes every item's
       description and the Hello Response into buffers from the session's
       transport pool and asserts if one does not fit.
 
-endif # STOW_PROTOCOL
+endif # STOW_SERVER

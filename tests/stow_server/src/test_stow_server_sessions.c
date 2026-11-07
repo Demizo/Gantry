@@ -6,9 +6,9 @@
 
 #include "test_common.h"
 
-static struct stow_connection connections[TEST_FREE_SESSIONS + 1];
+static struct stow_connection connections[TEST_FREE_CONNECTIONS + 1];
 
-static struct stow_connection* g_open_connections[TEST_FREE_SESSIONS];
+static struct stow_connection* g_open_connections[TEST_FREE_CONNECTIONS];
 static size_t g_open_connection_count;
 
 static void before_each(void* fixture)
@@ -29,7 +29,7 @@ static void after_each(void* fixture)
     test_drain_captures();
 }
 
-ZTEST_SUITE(stow_protocol_sessions, NULL, NULL, before_each, after_each, NULL);
+ZTEST_SUITE(stow_server_sessions, NULL, NULL, before_each, after_each, NULL);
 
 static void open_tracked(struct stow_connection* connection, stow_role_t roles)
 {
@@ -39,19 +39,19 @@ static void open_tracked(struct stow_connection* connection, stow_role_t roles)
     g_open_connections[g_open_connection_count++] = connection;
 }
 
-ZTEST(stow_protocol_sessions, test_max_sessions_then_one_more_returns_enomem)
+ZTEST(stow_server_sessions, test_max_connections_then_one_more_returns_enomem)
 {
-    for (uint32_t i = 0; i < TEST_FREE_SESSIONS; i++)
+    for (uint32_t i = 0; i < TEST_FREE_CONNECTIONS; i++)
     {
         open_tracked(&connections[i], STOW_ROLE_GUEST);
     }
-    int ret = stow_connection_open(&connections[TEST_FREE_SESSIONS], &test_transport, STOW_ROLE_GUEST);
+    int ret = stow_connection_open(&connections[TEST_FREE_CONNECTIONS], &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, -ENOMEM);
 }
 
-ZTEST(stow_protocol_sessions, test_close_frees_slot)
+ZTEST(stow_server_sessions, test_close_frees_slot)
 {
-    for (uint32_t i = 0; i < TEST_FREE_SESSIONS; i++)
+    for (uint32_t i = 0; i < TEST_FREE_CONNECTIONS; i++)
     {
         open_tracked(&connections[i], STOW_ROLE_GUEST);
     }
@@ -59,19 +59,19 @@ ZTEST(stow_protocol_sessions, test_close_frees_slot)
     stow_connection_close(&connections[0]);
     test_sync();
 
-    int ret = stow_connection_open(&connections[TEST_FREE_SESSIONS], &test_transport, STOW_ROLE_GUEST);
+    int ret = stow_connection_open(&connections[TEST_FREE_CONNECTIONS], &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, 0);
-    stow_connection_close(&connections[TEST_FREE_SESSIONS]);
+    stow_connection_close(&connections[TEST_FREE_CONNECTIONS]);
 }
 
-ZTEST(stow_protocol_sessions, test_session_open_duplicate_returns_ealready)
+ZTEST(stow_server_sessions, test_session_open_duplicate_returns_ealready)
 {
     open_tracked(&connections[0], STOW_ROLE_GUEST);
     int ret = stow_connection_open(&connections[0], &test_transport, STOW_ROLE_GUEST);
     zassert_equal(ret, -EALREADY);
 }
 
-ZTEST(stow_protocol_sessions, test_open_detects_duplicate_behind_free_slot)
+ZTEST(stow_server_sessions, test_open_detects_duplicate_behind_free_slot)
 {
     open_tracked(&connections[0], STOW_ROLE_GUEST);
     open_tracked(&connections[1], STOW_ROLE_GUEST);
@@ -83,7 +83,7 @@ ZTEST(stow_protocol_sessions, test_open_detects_duplicate_behind_free_slot)
     zassert_equal(ret, -EALREADY, "duplicate session opened: %d", ret);
 }
 
-ZTEST(stow_protocol_sessions, test_two_sessions_on_one_transport_get_their_own_responses)
+ZTEST(stow_server_sessions, test_two_sessions_on_one_transport_get_their_own_responses)
 {
     open_tracked(&connections[0], STOW_ROLE_GUEST);
     open_tracked(&connections[1], STOW_ROLE_GUEST);
@@ -121,7 +121,7 @@ ZTEST(stow_protocol_sessions, test_two_sessions_on_one_transport_get_their_own_r
     zassert_true(got_b);
 }
 
-ZTEST(stow_protocol_sessions, test_close_then_rx_is_dropped)
+ZTEST(stow_server_sessions, test_close_then_rx_is_dropped)
 {
     open_tracked(&connections[0], STOW_ROLE_GUEST);
 
@@ -140,7 +140,7 @@ ZTEST(stow_protocol_sessions, test_close_then_rx_is_dropped)
     g_open_connection_count = 0;
 }
 
-ZTEST(stow_protocol_sessions, test_set_auth_lower_blocks_subsequent_get)
+ZTEST(stow_server_sessions, test_set_auth_lower_blocks_subsequent_get)
 {
     open_tracked(&connections[0], STOW_ROLE_SESSION);
 
@@ -158,7 +158,7 @@ ZTEST(stow_protocol_sessions, test_set_auth_lower_blocks_subsequent_get)
     net_buf_unref(cap.buf);
 
     // Drop roles via dedicated API
-    zassert_equal(stow_protocol_set_roles(&connections[0], STOW_ROLE_GUEST), 0);
+    zassert_equal(stow_server_set_roles(&connections[0], STOW_ROLE_GUEST), 0);
     test_sync();
     test_drain_captures();
 

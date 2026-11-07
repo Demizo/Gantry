@@ -6,7 +6,7 @@
 
 /**
  * @file
- * @brief Stow protocol
+ * @brief Stow server
  *
  * @details Owns a dedicated thread that bridges external sessions
  * to the internal Stow API. Each open @ref stow_connection has a session.
@@ -24,7 +24,7 @@
 #include <stdint.h>
 
 /**
- * @addtogroup stow_protocol Stow Protocol
+ * @addtogroup stow_server Stow Server
  * @{
  */
 
@@ -44,9 +44,9 @@
  * @param roles The new role bitmask
  *
  * @return SUCCESS when the change is queued, or the connection has no server session
- * @return -ENOBUFS when the protocol queue is full
+ * @return -ENOBUFS when the server queue is full
  */
-int stow_protocol_set_roles(struct stow_connection* connection, stow_role_t roles);
+int stow_server_set_roles(struct stow_connection* connection, stow_role_t roles);
 
 /**
  * @}

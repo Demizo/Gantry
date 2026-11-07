@@ -209,7 +209,7 @@ ZTEST(stow_client_connection, test_set_roles_changes_what_the_peer_may_write)
     const data_value_t value = { .type = STOW_ITEM_TYPE_INT, .data.int_value = 3 };
     zassert_equal(stow_client_set_one(peer, PEER_ID_LOCKED, value), -EACCES);
 
-    zassert_equal(stow_protocol_set_roles(&right.cobs.connection, STOW_ROLE_DEV), 0);
+    zassert_equal(stow_server_set_roles(&right.cobs.connection, STOW_ROLE_DEV), 0);
     zassert_equal(stow_client_set_one(peer, PEER_ID_LOCKED, value), 0);
 
     stow_client_close(&left.cobs.connection);
