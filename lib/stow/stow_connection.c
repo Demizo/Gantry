@@ -141,7 +141,7 @@ void stow_connection_receive(struct stow_connection* connection, struct net_buf*
     }
     else if (runtime == NULL && to_server)
     {
-        /* Sent unlocked, because a transport that carries one connection may block in send */
+        /* Answered outside the spinlock, so the transport's send does not run with interrupts masked */
         answer_without_server(connection, code, tag);
     }
     else if (runtime == NULL)

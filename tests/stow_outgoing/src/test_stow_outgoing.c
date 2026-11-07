@@ -36,9 +36,15 @@ static int capture_send(struct stow_transport* transport, struct stow_connection
     ARG_UNUSED(connection);
     if (atomic_get(&refuse_sends) != 0)
     {
+        net_buf_unref(buf);
         return -EIO;
     }
-    return (k_msgq_put(&sent, &buf, K_NO_WAIT) == 0) ? SUCCESS : -ENOBUFS;
+    if (k_msgq_put(&sent, &buf, K_NO_WAIT) != 0)
+    {
+        net_buf_unref(buf);
+        return -ENOBUFS;
+    }
+    return SUCCESS;
 }
 
 static struct stow_transport transport = {
@@ -223,7 +229,7 @@ ZTEST(stow_outgoing, test_finish_yields_a_message_sent_later)
     zassert_equal(stow_outgoing_finish(&out, &finished), 0);
     expect_nothing_sent();
 
-    zassert_equal(stow_transport_send(&connection, finished), 0);
+    zassert_equal(transport.send(&transport, &connection, finished), 0);
     struct net_buf* buf = next_sent();
     zassert_equal(read_sent(buf).code, STOW_MSG_HELLO);
     net_buf_unref(buf);

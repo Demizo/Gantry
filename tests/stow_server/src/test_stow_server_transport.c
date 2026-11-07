@@ -18,7 +18,12 @@ static int other_send(struct stow_transport* transport, struct stow_connection* 
 {
     ARG_UNUSED(transport);
     ARG_UNUSED(connection);
-    return k_msgq_put(&other_capture_msgq, &buf, K_NO_WAIT) == 0 ? 0 : -ENOBUFS;
+    if (k_msgq_put(&other_capture_msgq, &buf, K_NO_WAIT) != 0)
+    {
+        net_buf_unref(buf);
+        return -ENOBUFS;
+    }
+    return 0;
 }
 
 #define OTHER_HEADROOM 16

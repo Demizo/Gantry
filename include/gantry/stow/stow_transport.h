@@ -42,16 +42,16 @@ struct stow_transport
     /**
      * @brief Send one complete Stow message
      *
-     * @details On success the transport takes ownership of @p buf. Otherwise ownership stays with the caller. A
-     * transport that carries more than one connection recovers the carrier session from @p connection with
-     * `CONTAINER_OF`, and must not block; a transport that carries a single connection may block.
+     * @details Never blocks: the transport queues the message or refuses it. Stow calls it from the server thread,
+     * the client thread and, in a build without a server, the caller of @ref stow_connection_receive. A transport
+     * that carries more than one connection recovers the carrier session from @p connection with `CONTAINER_OF`.
      *
      * @param transport The transport to send on
      * @param connection Connection the message belongs to
-     * @param buf The message
+     * @param buf The message, ownership is always taken
      *
-     * @return SUCCESS when the transport took the message, otherwise a negative errno
-     * @releases net_buf buf on-success
+     * @return SUCCESS when the transport queued the message, otherwise a negative errno
+     * @releases net_buf buf
      */
     int (*send)(struct stow_transport* transport, struct stow_connection* connection, struct net_buf* buf);
     struct net_buf_pool* pool; /**< Fixed-size pool that outgoing messages are allocated from */

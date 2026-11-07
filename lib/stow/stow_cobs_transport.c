@@ -41,6 +41,7 @@ static int cobs_send(struct stow_transport* transport, struct stow_connection* c
 
     struct net_buf* frame = NULL;
     int ret = cobs_frame_encode(cobs->frame_pool, buf, &frame);
+    net_buf_unref(buf);
     if (ret != SUCCESS)
     {
         return ret;
@@ -53,8 +54,6 @@ static int cobs_send(struct stow_transport* transport, struct stow_connection* c
         return ret;
     }
     PASS_OWNERSHIP(frame);
-
-    net_buf_unref(buf);
     return SUCCESS;
 }
 

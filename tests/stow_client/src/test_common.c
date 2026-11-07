@@ -126,6 +126,7 @@ static int send_to_server(struct stow_transport* transport, struct stow_connecti
     struct test_link* link = CONTAINER_OF(transport, struct test_link, to_server);
     if (take_one(&link->refuse_requests))
     {
+        net_buf_unref(buf);
         return -ENOBUFS;
     }
     if (!take_one(&link->drop_requests))
@@ -148,7 +149,12 @@ static int send_to_client(struct stow_transport* transport, struct stow_connecti
     if (take_one(&link->hold_responses))
     {
         struct held_message held = { .link = link, .buf = buf };
-        return (k_msgq_put(&test_held, &held, K_NO_WAIT) == 0) ? SUCCESS : -ENOBUFS;
+        if (k_msgq_put(&test_held, &held, K_NO_WAIT) != 0)
+        {
+            net_buf_unref(buf);
+            return -ENOBUFS;
+        }
+        return SUCCESS;
     }
 
     stow_connection_receive(&link->client_end, buf);

@@ -48,18 +48,6 @@ struct stow_outgoing
 //**********************************************************
 
 /**
- * @brief Send one complete Stow message through an open connection's transport, dropping it when the transport refuses
- * it
- *
- * @param connection Connection the message belongs to
- * @param buf The message, ownership is always taken
- *
- * @return SUCCESS when the transport took the message, otherwise the transport's error
- * @releases net_buf buf
- */
-int stow_transport_send(struct stow_connection* connection, struct net_buf* buf);
-
-/**
  * @brief Begin an outgoing message on an open connection
  *
  * @details The writer's budget is the buffer's room after the transport's headroom and tailroom, capped at @p limit.
@@ -88,7 +76,7 @@ int stow_outgoing_begin(struct stow_outgoing* out, struct stow_connection* conne
 int stow_outgoing_send(struct stow_outgoing* out);
 
 /**
- * @brief Finish an outgoing message into a buffer the caller sends later with @ref stow_transport_send
+ * @brief Finish an outgoing message into a buffer the caller sends later through the connection's transport
  *
  * @details A response that does not fit becomes an Error, as in @ref stow_outgoing_send.
  *

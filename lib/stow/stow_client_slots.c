@@ -268,7 +268,8 @@ void z_stow_client_slot_fail_all(struct stow_client_peer* peer)
 
 int z_stow_client_slot_send(struct stow_client_peer* peer, struct slot* slot, struct net_buf* buf)
 {
-    int ret = stow_transport_send(peer->session.connection, buf);
+    struct stow_connection* connection = peer->session.connection;
+    int ret = connection->transport->send(connection->transport, connection, buf);
     if (ret != SUCCESS)
     {
         LOG_WRN("Transport refused a request (%d)", ret);

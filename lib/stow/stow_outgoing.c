@@ -26,17 +26,6 @@
 //* Public Function Definitions
 //**********************************************************
 
-int stow_transport_send(struct stow_connection* connection, struct net_buf* buf)
-{
-    struct stow_transport* transport = connection->transport;
-    int ret = transport->send(transport, connection, buf);
-    if (ret != SUCCESS)
-    {
-        net_buf_unref(buf);
-    }
-    return ret;
-}
-
 int stow_outgoing_begin(struct stow_outgoing* out, struct stow_connection* connection, uint32_t limit)
 {
     struct stow_transport* transport = connection->transport;
@@ -71,7 +60,7 @@ int stow_outgoing_send(struct stow_outgoing* out)
     {
         return ret;
     }
-    return stow_transport_send(connection, buf);
+    return connection->transport->send(connection->transport, connection, buf);
 }
 
 int stow_outgoing_finish(struct stow_outgoing* out, struct net_buf** buf_out)

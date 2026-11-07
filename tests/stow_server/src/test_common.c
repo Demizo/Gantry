@@ -43,9 +43,15 @@ static int test_send(struct stow_transport* transport, struct stow_connection* c
 
     if (connection == &g_sync_connection)
     {
-        return k_msgq_put(&test_sync_msgq, &buf, K_NO_WAIT) == 0 ? 0 : -EIO;
+        if (k_msgq_put(&test_sync_msgq, &buf, K_NO_WAIT) != 0)
+        {
+            net_buf_unref(buf);
+            return -EIO;
+        }
+        return 0;
     }
 
+    /* Breaks the never-block rule on purpose, to stall the server thread */
     if (atomic_get(&g_block_sends) != 0)
     {
         k_sem_give(&test_send_blocked);
@@ -54,6 +60,7 @@ static int test_send(struct stow_transport* transport, struct stow_connection* c
 
     if (atomic_get(&g_refuse_sends) != 0)
     {
+        net_buf_unref(buf);
         return -ENOBUFS;
     }
 
@@ -61,6 +68,7 @@ static int test_send(struct stow_transport* transport, struct stow_connection* c
     if (k_msgq_put(&test_capture_msgq, &cap, K_NO_WAIT) != 0)
     {
         LOG_WRN("Test capture queue full, refusing TX");
+        net_buf_unref(buf);
         return -ENOBUFS;
     }
     return 0;
