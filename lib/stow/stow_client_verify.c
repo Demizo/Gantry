@@ -336,8 +336,9 @@ void z_stow_client_verify_failed(struct stow_client_peer* peer, int err)
     z_stow_client_slot_fail_all(peer);
 
     k_spinlock_key_t key = k_spin_lock(&peer->lock);
-    peer->state = PEER_FAILED;
+    peer->state = PEER_CLOSED;
     k_spin_unlock(&peer->lock, key);
+    stow_session_close(&peer->session);
 
     LOG_WRN("Peer could not be verified (%d)", err);
     CALL_HOOKS(connected, peer, err);

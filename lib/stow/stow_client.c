@@ -630,12 +630,6 @@ static void close_peer(struct stow_client_peer* peer)
 
 static void handle_rx(struct stow_client_peer* peer, const struct net_buf* buf)
 {
-    if (peer->state != PEER_VERIFYING && peer->state != PEER_READY)
-    {
-        LOG_WRN("Dropping a message from a peer that failed verification");
-        return;
-    }
-
     struct stow_msg_reader reader;
     struct stow_msg msg;
     int ret = stow_msg_read(&reader, buf->data, buf->len, &peer->resolver, &msg);

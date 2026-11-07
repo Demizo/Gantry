@@ -274,7 +274,7 @@ ZTEST(stow_client_faults, test_a_late_response_after_a_reopen_never_completes_a_
     peer = reopened;
 }
 
-ZTEST(stow_client_faults, test_a_peer_that_cannot_be_verified_is_reported)
+ZTEST(stow_client_faults, test_a_peer_that_cannot_be_verified_is_reported_and_closed)
 {
     struct test_link silent;
     test_link_init(&silent, &test_peer_client);
@@ -287,10 +287,14 @@ ZTEST(stow_client_faults, test_a_peer_that_cannot_be_verified_is_reported)
     zassert_equal(event.hook, TEST_HOOK_CONNECTED);
     zassert_equal(event.err, -ETIMEDOUT);
     struct stow_client_peer* unverified = event.peer;
+    zassert_equal(test_open_client(&silent), 0, "the failed peer's session stayed open");
 
     struct stow_client_value value;
     zassert_equal(stow_client_get(unverified, &counter_id, 1, &value), -ENOTCONN);
-    test_close_client(&silent);
-    zassert_equal(test_next_hook(K_MSEC(50)).hook, TEST_HOOK_NONE, "a failed peer reported a disconnect");
-    test_disconnect(&silent, unverified);
+    stow_client_peer_unref(unverified);
+
+    event = test_next_hook(TEST_WAIT);
+    zassert_equal(event.hook, TEST_HOOK_CONNECTED, "the next hook was not the reopened peer's connected");
+    zassert_equal(event.err, 0);
+    test_disconnect(&silent, event.peer);
 }

@@ -165,6 +165,15 @@ int stow_runtime_open(struct stow_runtime* runtime, struct stow_connection* conn
 void stow_runtime_close(struct stow_runtime* runtime, struct stow_connection* connection);
 
 /**
+ * @brief Close a session, if it is still open
+ *
+ * @details Call it while the session is borrowed or referenced, so its slot cannot hold a later session.
+ *
+ * @param session The session
+ */
+void stow_session_close(struct stow_session* session);
+
+/**
  * @brief Queue a message for a connection's session, or drop it when none is open
  *
  * @param runtime The instance

@@ -344,3 +344,19 @@ ZTEST(stow_runtime, test_next_returns_eagain_at_the_timeout)
     zassert_equal(stow_runtime_next(&runtime, K_MSEC(20), &input), -EAGAIN);
     zassert_true(k_uptime_get() - start >= 20, "returned before the timeout");
 }
+
+ZTEST(stow_runtime, test_closing_a_session_closes_only_it_and_only_once)
+{
+    struct stow_session* session = open_session(CONNECTION_A);
+    open_session(CONNECTION_B);
+    stow_session_ref(session);
+
+    stow_session_close(session);
+    zassert_equal(post(CONNECTION_A, 1), -ENOTCONN);
+    zassert_equal(post(CONNECTION_B, 2), 0);
+    expect(STOW_RUNTIME_CLOSED, CONNECTION_A);
+    zassert_equal(expect(STOW_RUNTIME_WORK, CONNECTION_B).value, 2);
+    stow_session_close(session);
+    expect_nothing();
+    stow_session_unref(session);
+}

@@ -56,10 +56,9 @@
  */
 enum peer_state
 {
-    PEER_CLOSED,    /**< No session is open */
+    PEER_CLOSED,    /**< No session is open, or it is closing */
     PEER_VERIFYING, /**< The session is open and the peer is being checked */
     PEER_READY,     /**< The peer is connected */
-    PEER_FAILED,    /**< The session is open but the peer could not be verified */
 };
 
 /**
@@ -344,7 +343,7 @@ void z_stow_client_verify_response(
     const struct stow_msg* msg);
 
 /**
- * @brief Stop verifying a peer and report why through the connected hooks
+ * @brief Stop verifying a peer, close its session and report why through the connected hooks
  *
  * @param peer The peer
  * @param err Negative errno

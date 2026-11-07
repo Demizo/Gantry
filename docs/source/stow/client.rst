@@ -49,7 +49,6 @@ The client reports each peer to the hooks registered with :any:`STOW_CLIENT_CB_D
    {
        if (err != SUCCESS)
        {
-           stow_client_close(stow_client_peer_connection(peer));
            return;
        }
        k_mutex_lock(&device_lock, K_FOREVER);

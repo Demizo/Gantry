@@ -64,6 +64,7 @@ static struct stow_session* session_at(const struct stow_runtime* runtime, size_
 static bool is_findable(const struct stow_session* session);
 static bool is_deliverable(const struct stow_session* session);
 static struct stow_session* find_session(const struct stow_runtime* runtime, const struct stow_connection* connection);
+static bool signal_close(struct stow_session* session);
 static bool bind_to_session(
     struct stow_runtime* runtime, const struct stow_connection* connection, struct stow_runtime_entry* entry);
 static int enqueue(struct stow_runtime* runtime, const struct stow_runtime_entry* entry, const void* held);
@@ -120,6 +121,23 @@ static struct stow_session* find_session(const struct stow_runtime* runtime, con
         }
     }
     return NULL;
+}
+
+/**
+ * @brief Signal a session to close, if lookups still find it
+ *
+ * @note Call with the instance locked.
+ *
+ * @return true when the close was signalled, so the caller wakes the instance
+ */
+static bool signal_close(struct stow_session* session)
+{
+    if (session == NULL || !is_findable(session))
+    {
+        return false;
+    }
+    session->signals |= SIGNAL_CLOSE;
+    return true;
 }
 
 /**
@@ -364,14 +382,23 @@ int stow_runtime_open(struct stow_runtime* runtime, struct stow_connection* conn
 void stow_runtime_close(struct stow_runtime* runtime, struct stow_connection* connection)
 {
     k_spinlock_key_t key = k_spin_lock(&runtime->lock);
-    struct stow_session* session = find_session(runtime, connection);
-    if (session != NULL)
-    {
-        session->signals |= SIGNAL_CLOSE;
-    }
+    bool closing = signal_close(find_session(runtime, connection));
     k_spin_unlock(&runtime->lock, key);
 
-    if (session != NULL)
+    if (closing)
+    {
+        k_sem_give(&runtime->wake);
+    }
+}
+
+void stow_session_close(struct stow_session* session)
+{
+    struct stow_runtime* runtime = session->runtime;
+    k_spinlock_key_t key = k_spin_lock(&runtime->lock);
+    bool closing = signal_close(session);
+    k_spin_unlock(&runtime->lock, key);
+
+    if (closing)
     {
         k_sem_give(&runtime->wake);
     }

@@ -173,9 +173,8 @@ struct stow_client_cb
     /**
      * @brief Verification of a peer finished
      *
-     * @details On failure the peer stays unusable, and while its session is open the app closes it with
-     * @ref stow_client_close.
-     * Missing or incompatible items do not fail verification.
+     * @details On failure the client closes the peer's session, and no disconnected hook follows. Missing or
+     * incompatible items do not fail verification.
      *
      * @param peer The peer
      * @param err SUCCESS when requests may be made, otherwise why verification failed
