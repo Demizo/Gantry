@@ -8,6 +8,35 @@
 
 static struct test_link link;
 static struct stow_client_peer* peer;
+static atomic_t variant_connects;
+static atomic_t variant_disconnects;
+static atomic_t variant_updates;
+
+static void count_connect(struct stow_client_peer* hooked_peer, int err)
+{
+    ARG_UNUSED(hooked_peer);
+    ARG_UNUSED(err);
+    atomic_inc(&variant_connects);
+}
+
+static void count_disconnect(struct stow_client_peer* hooked_peer)
+{
+    ARG_UNUSED(hooked_peer);
+    atomic_inc(&variant_disconnects);
+}
+
+static void count_update(event_t* event)
+{
+    ARG_UNUSED(event);
+    atomic_inc(&variant_updates);
+}
+
+STOW_CLIENT_CB_DEFINE(variant_hooks) = {
+    .client = &test_variant_client,
+    .connected = count_connect,
+    .disconnected = count_disconnect,
+    .update = count_update,
+};
 
 static void before_each(void* fixture)
 {
@@ -90,4 +119,29 @@ ZTEST(stow_client_compat, test_remapped_items_keep_working)
     zassert_equal(got[0].id, VARIANT_ID_COUNTER);
     zassert_equal(got[0].value.data.int_value, -9);
     zassert_equal(got[1].value.data.int_value, variant_Mode_AUTO);
+}
+
+ZTEST(stow_client_compat, test_hooks_that_name_a_client_see_only_its_peers)
+{
+    test_settle();
+    atomic_clear(&variant_connects);
+    atomic_clear(&variant_disconnects);
+    atomic_clear(&variant_updates);
+
+    struct test_link other_link;
+    struct stow_client_peer* other = test_connect(&other_link, &test_peer_client, STOW_ROLE_GUEST);
+    zassert_equal(stow_client_subscribe_one(peer, VARIANT_ID_COUNTER), 0);
+    zassert_equal(stow_client_subscribe_one(other, PEER_ID_COUNTER), 0);
+    zassert_equal(stow_set(STOW_ID_COUNTER, (data_value_t){ .type = STOW_ITEM_TYPE_INT, .data.int_value = 3 }), 0);
+    for (int i = 0; i < 2; i++)
+    {
+        event_t* event = NULL;
+        zassert_equal(test_next_update(TEST_WAIT, &event), 0);
+        event_unref(event);
+    }
+    test_disconnect(&other_link, other);
+
+    zassert_equal(atomic_get(&variant_connects), 0, "saw another client's peer connect");
+    zassert_equal(atomic_get(&variant_updates), 1, "saw another client's Update");
+    zassert_equal(atomic_get(&variant_disconnects), 0, "saw another client's peer disconnect");
 }

@@ -151,7 +151,7 @@ static void verify_finished(struct stow_client_peer* peer)
     peer->state = PEER_READY;
     k_spin_unlock(&peer->lock, key);
 
-    CALL_HOOKS(connected, peer, SUCCESS);
+    CALL_HOOKS(peer_client(peer), connected, peer, SUCCESS);
 }
 
 /**
@@ -341,5 +341,5 @@ void z_stow_client_verify_failed(struct stow_client_peer* peer, int err)
     stow_session_close(&peer->session);
 
     LOG_WRN("Peer could not be verified (%d)", err);
-    CALL_HOOKS(connected, peer, err);
+    CALL_HOOKS(peer_client(peer), connected, peer, err);
 }

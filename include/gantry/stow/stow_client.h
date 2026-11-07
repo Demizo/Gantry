@@ -171,6 +171,13 @@ struct stow_client_peer_hello
 struct stow_client_cb
 {
     /**
+     * @brief Client whose peers the hooks see, or NULL for the peers of every client
+     *
+     * @details Generated item IDs mean nothing outside their client, so a hook that reads them names its client.
+     */
+    const struct stow_client* client;
+
+    /**
      * @brief Verification of a peer finished
      *
      * @details On failure the client closes the peer's session, and no disconnected hook follows. Missing or

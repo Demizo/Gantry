@@ -36,15 +36,15 @@
 #define TAG_COUNT (STOW_TAG_MAX + 1U)
 
 /**
- * @brief Call one hook of every registered @ref stow_client_cb that sets it
+ * @brief Call one hook of every registered @ref stow_client_cb that sets it and sees @p _client
  */
-#define CALL_HOOKS(_hook, ...)                     \
-    STRUCT_SECTION_FOREACH(stow_client_cb, _hooks) \
-    {                                              \
-        if (_hooks->_hook != NULL)                 \
-        {                                          \
-            _hooks->_hook(__VA_ARGS__);            \
-        }                                          \
+#define CALL_HOOKS(_client, _hook, ...)                                                       \
+    STRUCT_SECTION_FOREACH(stow_client_cb, _hooks)                                            \
+    {                                                                                         \
+        if (_hooks->_hook != NULL && (_hooks->client == NULL || _hooks->client == (_client))) \
+        {                                                                                     \
+            _hooks->_hook(__VA_ARGS__);                                                       \
+        }                                                                                     \
     }
 
 //**********************************************************

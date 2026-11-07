@@ -36,7 +36,7 @@ A client is defined once, with the schema its peers are checked against. The app
 
 When the session opens, the client checks the peer's items by name, type and constraints. :any:`stow_client_availability` says whether an item can be used, and the peer's schema should follow the :ref:`compatibility rule <stow-compatibility>`.
 
-The client reports each peer to the hooks registered with :any:`STOW_CLIENT_CB_DEFINE`. A hook records the peer state its module needs, and anything it queues about a peer is only a wake-up, since a full queue drops it. Here the ``connected`` hook keeps a reference to the peer and wakes the module, and ``disconnected`` drops it:
+The client reports each peer to the hooks registered with :any:`STOW_CLIENT_CB_DEFINE` that name its client, or no client. A hook records the peer state its module needs, and anything it queues about a peer is only a wake-up, since a full queue drops it. Here the ``connected`` hook keeps a reference to the peer and wakes the module, and ``disconnected`` drops it:
 
 .. code-block:: c
 
@@ -74,6 +74,7 @@ The client reports each peer to the hooks registered with :any:`STOW_CLIENT_CB_D
    }
 
    STOW_CLIENT_CB_DEFINE(device_hooks) = {
+       .client = &device_client,
        .connected = on_connected,
        .disconnected = on_disconnected,
    };
@@ -115,7 +116,7 @@ Each call also has an ``_async`` form, which returns at once and calls its callb
 Updates
 -------
 
-After :any:`stow_client_subscribe`, each Update for the item reaches every ``update`` hook as a ``stow_client_update_event``. Here the hook posts it to its module's queue:
+After :any:`stow_client_subscribe`, each Update for the item reaches the client's ``update`` hooks as a ``stow_client_update_event``. Here the hook posts it to its module's queue:
 
 .. code-block:: c
 
@@ -129,6 +130,7 @@ After :any:`stow_client_subscribe`, each Update for the item reaches every ``upd
    }
 
    STOW_CLIENT_CB_DEFINE(device_updates) = {
+       .client = &device_client,
        .update = on_update,
    };
 

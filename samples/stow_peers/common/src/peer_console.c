@@ -91,6 +91,7 @@ static struct stow_client_peer* connected_peer;
 static atomic_t last_request;
 
 STOW_CLIENT_CB_DEFINE(peer_console_hooks) = {
+    .client = &peer_client,
     .connected = on_connected,
     .disconnected = on_disconnected,
     .update = on_update,

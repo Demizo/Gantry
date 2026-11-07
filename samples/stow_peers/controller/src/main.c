@@ -74,6 +74,7 @@ static atomic_t sensor_changed;
 STOW_CLIENT_DEFINE(peer_client, &sensor_stow_client_schema, 0);
 
 STOW_CLIENT_CB_DEFINE(controller_hooks) = {
+    .client = &peer_client,
     .connected = on_connected,
     .disconnected = on_disconnected,
     .update = on_update,

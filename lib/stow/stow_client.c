@@ -550,6 +550,7 @@ static void handle_update(struct stow_client_peer* peer, struct stow_msg_reader*
         stow_msg_entry_release(&entry);
         return;
     }
+    const struct stow_client* client = peer_client(peer);
     stow_client_peer_ref(peer);
     *(struct stow_client_update_payload*)event->data.buf = (struct stow_client_update_payload){
         .peer = peer,
@@ -558,7 +559,7 @@ static void handle_update(struct stow_client_peer* peer, struct stow_msg_reader*
     PASS_OWNERSHIP(peer);
     PASS_OWNERSHIP(entry);
 
-    CALL_HOOKS(update, event);
+    CALL_HOOKS(client, update, event);
     EVENT_UNREF(event);
 }
 
@@ -620,11 +621,11 @@ static void close_peer(struct stow_client_peer* peer)
 
     if (previous == PEER_VERIFYING)
     {
-        CALL_HOOKS(connected, peer, -ENOTCONN);
+        CALL_HOOKS(peer_client(peer), connected, peer, -ENOTCONN);
     }
     else if (previous == PEER_READY)
     {
-        CALL_HOOKS(disconnected, peer);
+        CALL_HOOKS(peer_client(peer), disconnected, peer);
     }
 }
 
