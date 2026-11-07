@@ -398,14 +398,7 @@ def preprocess_items(
                 "struct_def": struct_def,
                 "struct_default_fields": struct_default_fields,
                 "struct_pre_decls": struct_pre_decls,
-                "custom_get": item.get("custom_get", ""),
-                "custom_set": item.get("custom_set", ""),
                 "custom_validate": item.get("custom_validate", ""),
-                "has_custom": bool(
-                    item.get("custom_get")
-                    or item.get("custom_set")
-                    or item.get("custom_validate")
-                ),
             }
         )
         result.append(item)
@@ -444,10 +437,7 @@ def make_builtin_string_item(
         "struct_def": {},
         "struct_default_fields": [],
         "struct_pre_decls": [],
-        "custom_get": "",
-        "custom_set": "",
         "custom_validate": "",
-        "has_custom": False,
     }
 
 

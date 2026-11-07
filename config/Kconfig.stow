@@ -37,7 +37,7 @@ config STOW_CALLBACK_TIME_ASSERT
     default y if DEBUG
     depends on ASSERT
     help
-      Time each subscription callback and custom interface call, and assert when one exceeds
+      Time each subscription callback and custom validator, and assert when one exceeds
       CONFIG_STOW_CALLBACK_TIME_BUDGET_US.
 
 config STOW_CALLBACK_TIME_BUDGET_US

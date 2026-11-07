@@ -255,10 +255,9 @@ def validate(data: dict) -> None:
                     f"{ctx}: constraint 'struct' references unknown struct '{struct_ref}'"
                 )
 
-        for key in ("custom_get", "custom_set", "custom_validate"):
-            if key in item:
-                val = item[key]
-                if not isinstance(val, str) or not C_IDENT_RE.match(val):
-                    raise ValueError(
-                        f"{ctx}: '{key}' must be a valid C identifier, got {val!r}"
-                    )
+        if "custom_validate" in item:
+            symbol = item["custom_validate"]
+            if not isinstance(symbol, str) or not C_IDENT_RE.match(symbol):
+                raise ValueError(
+                    f"{ctx}: 'custom_validate' must be a valid C identifier, got {symbol!r}"
+                )

@@ -85,25 +85,11 @@ def generate(
                 referenced_enum_names.append(enum_ref)
                 seen.add(enum_ref)
 
-    custom_get_externs: list = []
-    custom_set_externs: list = []
-    custom_validate_externs: list = []
-    get_seen: set = set()
-    set_seen: set = set()
-    validate_seen: set = set()
-    for item in items:
-        sym = item.get("custom_get", "")
-        if sym and sym not in get_seen:
-            custom_get_externs.append(sym)
-            get_seen.add(sym)
-        sym = item.get("custom_set", "")
-        if sym and sym not in set_seen:
-            custom_set_externs.append(sym)
-            set_seen.add(sym)
-        sym = item.get("custom_validate", "")
-        if sym and sym not in validate_seen:
-            custom_validate_externs.append(sym)
-            validate_seen.add(sym)
+    custom_validate_externs = list(
+        dict.fromkeys(
+            item["custom_validate"] for item in items if item["custom_validate"]
+        )
+    )
 
     env = template_environment()
 
@@ -114,8 +100,6 @@ def generate(
         "referenced_enum_names": referenced_enum_names,
         "categories_meta": categories_meta,
         "roles": roles,
-        "custom_get_externs": custom_get_externs,
-        "custom_set_externs": custom_set_externs,
         "custom_validate_externs": custom_validate_externs,
         "category_sets": category_sets,
     }

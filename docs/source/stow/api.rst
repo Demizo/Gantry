@@ -132,53 +132,23 @@ If a subscription will be alive for the full lifetime of the app, a static subsc
 
 The debug options ``CONFIG_STOW_CALLBACK_TIME_ASSERT`` and ``CONFIG_STOW_CALLBACK_TIME_BUDGET_US`` can be used to ensure callbacks don't exceed the defined time budget.
 
-.. _stow-custom-interface:
+.. _stow-custom-validation:
 
-Custom Interface
-================
+Custom Validation
+=================
 
-Items may optionally override the default get, set, and validation. These function overrides are declared in the :doc:`schema </stow/schema>` by name and resolved at link time.
+An item may name a ``custom_validate`` function in the :doc:`schema </stow/schema>`, resolved at link time. It is called after the item's constraints accept a value, both on a write and when a stored value loads. It returns ``true`` to accept the value, or ``false`` to reject it, which fails the write with ``-EINVAL``. Use it sparingly: clients reading the Stow description cannot see application-specific rules.
 
 .. important::
 
-   ``custom_get``, ``custom_set``, and ``custom_validate`` run with interrupts masked. They must be quick and may never block.
-
-``custom_validate``
-   Called after the default constraint check as an additional gate. Returns ``true`` to accept the value or ``false`` to reject it. Use sparingly; clients reading the Stow description will have no way to know about application-specific validation rules.
-
-``custom_get``
-   Replaces the default interface ``get``, after the permission check when called via :any:`stow_get_external`. This could be used to read a value on demand rather than reading from stored state.
-
-``custom_set``
-   Replaces the default interface ``set``, after the permission check (when called via :any:`stow_set_external`), constraint validation, and any ``custom_validate``. Use it to intercept writes and apply modifications before saving. ``custom_set`` can call the default ``set`` implementation after its custom logic to ensure the new value is set in the Stow.
-
-**Example:**
+   ``custom_validate`` runs with interrupts masked on a write, and in thread context when a stored value loads. It must be quick and may never block.
 
 .. code-block:: c
 
-   static int latest_sensor_reading;
-
-   int my_item_get(const struct stow_item_const_metadata *item, data_value_t *out_value)
+   bool target_temp_validate(const struct stow_item_const_metadata* item, data_value_t value)
    {
-       out_value->type = STOW_ITEM_TYPE_INT;
-       out_value->data.int_value = latest_sensor_reading;
-       return SUCCESS;
-   }
-
-   int my_item_set(const struct stow_item_const_metadata* item, data_value_t value)
-   {
-      // Perform a modification (e.g. divide by 2)
-      // Use care to ensure the value is always valid given the item's constraints
-      value.data.int_value = value.data.int_value / 2;
-
-      // Call the default set implementation to store the value
-      return item->interface->set(item->value_ptr, value);
-   }
-
-   bool my_item_validate(const struct stow_item_const_metadata *item, data_value_t value)
-   {
-      // Only allow even values
-       return value.data.int_value % 2 == 0;
+       // Only whole degrees
+       return value.data.float_value == (int)value.data.float_value;
    }
 
 .. _stow-authentication:

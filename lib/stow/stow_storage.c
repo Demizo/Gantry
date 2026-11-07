@@ -24,6 +24,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
 
+#include "stow_time_budget.h"
+
 /**
  * @brief Logger for module
  */
@@ -178,10 +180,11 @@ static int stow_set_handler(const char* name, size_t len, settings_read_cb read_
         return -EINVAL;
     }
 
-    // Run application's custom validator if defined
-    if (item->custom_interface != NULL && item->custom_interface->validate != NULL)
+    if (item->custom_validate != NULL)
     {
-        if (!item->custom_interface->validate(item, decoded_value))
+        bool accepted = false;
+        CALL_WITHIN_TIME_BUDGET("custom_validate", accepted = item->custom_validate(item, decoded_value));
+        if (!accepted)
         {
             LOG_ERR("Stored value for %s failed custom validation", name);
             item->interface->release(&decoded_value);

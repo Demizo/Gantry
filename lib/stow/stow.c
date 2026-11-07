@@ -26,6 +26,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/slist.h>
 
+#include "stow_time_budget.h"
+
 /**
  * @brief Logger for module
  */
@@ -55,33 +57,10 @@ struct stow_item_dynamic_metadata
     bool dirty;                  /**< Whether the item has changed since its last save */
 };
 
-/** @cond INTERNAL_HIDDEN */
-#ifdef CONFIG_STOW_CALLBACK_TIME_ASSERT
-#define CALL_WITHIN_TIME_BUDGET(_what, _call)                                                                 \
-    do                                                                                                        \
-    {                                                                                                         \
-        uint32_t _start_cycles = k_cycle_get_32();                                                            \
-        _call;                                                                                                \
-        uint32_t _elapsed_us = k_cyc_to_us_ceil32(k_cycle_get_32() - _start_cycles);                          \
-        ASSERT(                                                                                               \
-            _elapsed_us <= CONFIG_STOW_CALLBACK_TIME_BUDGET_US, "%s ran for %u us, budget is %u us", (_what), \
-            _elapsed_us, (unsigned int)CONFIG_STOW_CALLBACK_TIME_BUDGET_US);                                  \
-    } while (0)
-#else
-#define CALL_WITHIN_TIME_BUDGET(_what, _call) \
-    do                                        \
-    {                                         \
-        _call;                                \
-    } while (0)
-#endif
-/** @endcond */
-
 //**********************************************************
 //* Static Function Declarations
 //**********************************************************
 
-static int get_item_value(const struct stow_item_const_metadata* item, data_value_t* out_value);
-static int set_item_value(const struct stow_item_const_metadata* item, data_value_t value);
 static int check_tofu_unmodified(const struct stow_item_const_metadata* item);
 static void mark_subscriber_mode(struct stow_item_dynamic_metadata* metadata, enum stow_subscription_mode mode);
 static void refresh_subscriber_modes(enum stow_item_id id);
@@ -115,47 +94,6 @@ static const struct k_work_queue_config g_stow_flush_queue_config = { .name = "s
 //**********************************************************
 
 /**
- * @brief Read an item's current value
- *
- * @param[in] item The item to read
- * @param[out] out_value Pointer to be populated with the item's current value
- *
- * @return SUCCESS when the value was retrieved, otherwise the error code
- * @acquires memory out_value on-success
- */
-static int get_item_value(const struct stow_item_const_metadata* item, data_value_t* out_value)
-{
-    if (item->custom_interface == NULL || item->custom_interface->get == NULL)
-    {
-        return item->interface->get(item->value_ptr, out_value);
-    }
-
-    int ret;
-    CALL_WITHIN_TIME_BUDGET("custom_get", ret = item->custom_interface->get(item, out_value));
-    return ret;
-}
-
-/**
- * @brief Write an item's value
- *
- * @param item The item to write
- * @param value The value to write, already validated
- *
- * @return SUCCESS when the value was written, otherwise the error code
- */
-static int set_item_value(const struct stow_item_const_metadata* item, data_value_t value)
-{
-    if (item->custom_interface == NULL || item->custom_interface->set == NULL)
-    {
-        return item->interface->set(item->value_ptr, value);
-    }
-
-    int ret;
-    CALL_WITHIN_TIME_BUDGET("custom_set", ret = item->custom_interface->set(item, value));
-    return ret;
-}
-
-/**
  * @brief Check that a TOFU item is still at its default value
  *
  * @param item The TOFU item to check
@@ -167,7 +105,7 @@ static int set_item_value(const struct stow_item_const_metadata* item, data_valu
 static int check_tofu_unmodified(const struct stow_item_const_metadata* item)
 {
     data_value_t current_value = { 0 };
-    int ret = get_item_value(item, &current_value);
+    int ret = item->interface->get(item->value_ptr, &current_value);
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to check item %d against current value: %d", item->id, ret);
@@ -301,7 +239,7 @@ static void notify_subscribers(const struct stow_item_const_metadata* item)
 
         // Set value copy to current value
         data_value_t current_value = { 0 };
-        ret = get_item_value(item, &current_value);
+        ret = item->interface->get(item->value_ptr, &current_value);
         if (ret != SUCCESS)
         {
             LOG_ERR("Failed to get current item value (%d)", ret);
@@ -497,11 +435,10 @@ int stow_set(enum stow_item_id id, data_value_t value)
         return -EINVAL;
     }
 
-    // Optional additional validation from the application
-    if (item->custom_interface != NULL && item->custom_interface->validate != NULL)
+    if (item->custom_validate != NULL)
     {
         bool accepted = false;
-        CALL_WITHIN_TIME_BUDGET("custom_validate", accepted = item->custom_interface->validate(item, value));
+        CALL_WITHIN_TIME_BUDGET("custom_validate", accepted = item->custom_validate(item, value));
         if (!accepted)
         {
             irq_unlock(key);
@@ -510,7 +447,7 @@ int stow_set(enum stow_item_id id, data_value_t value)
         }
     }
 
-    ret = set_item_value(item, value);
+    ret = item->interface->set(item->value_ptr, value);
     if (ret != SUCCESS)
     {
         irq_unlock(key);
@@ -550,7 +487,7 @@ int stow_get(enum stow_item_id id, data_value_t* out_value)
     const struct stow_item_const_metadata* item = &g_stow_const_metadata[id];
 
     uint32_t key = irq_lock();
-    int ret = get_item_value(item, out_value);
+    int ret = item->interface->get(item->value_ptr, out_value);
     irq_unlock(key);
 
     return ret;

@@ -110,9 +110,7 @@ Items are the individual data entries in the Stow. Each item has:
 - ``permissions``: ``read`` and ``write`` access controls. Each is a list of roles able to access the item. The ``ANY`` keyword can be used to allow access to all roles. The ``INTERNAL`` keyword can be used to restrict access from all roles; only the firmware can access these items.
 - ``default``: The default value of the item.
 - ``constraints``: The item's value constraints.
-- ``custom_validate`` *(optional)*: Name of a C function providing additional validation beyond type-level constraints.
-- ``custom_get`` *(optional)*: Name of a C function to override the default get behavior.
-- ``custom_set`` *(optional)*: Name of a C function to override the default set behavior.
+- ``custom_validate`` *(optional)*: Name of a C function that can reject values the constraints accept. See :ref:`stow-custom-validation`.
 
 Firmware names an item by its ``STOW_ID_<NAME>`` ID (e.g. ``STOW_ID_DEVICE_NAME``).
 
@@ -128,28 +126,12 @@ Built-in Items
 
 The first two items in the Stow are built in and are not defined in the ``stow.yaml``. The first is the ``StowHash``, a SHA256 hash string of the merged schema and the Zephyr ``VERSION`` file, which lets clients cache the description. When the application has a ``VERSION`` file, the second is the ``FirmwareVersion``, a string derived from it.
 
-Custom Interface
-****************
+Custom Validation
+*****************
 
-The ``custom_get``, ``custom_set``, and ``custom_validate`` fields each accept a C identifier naming a function that the application provides. For when and how these functions are called, see :ref:`stow-custom-interface`.
-
-Each name must be a valid C identifier. Any field that is omitted defaults to the standard interface behavior.
+``custom_validate`` must be a C identifier naming a function that the application provides.
 
 .. code-block:: yaml
-
-   - name: SensorReading
-     description: "Live sensor reading (computed on demand)"
-     categories: [Sensor]
-     type: INT
-     storage: EPHEMERAL
-     permissions:
-       - read: ANY
-       - write: INTERNAL
-     default: 0
-     constraints:
-       - min: -1000
-       - max: 1000
-     custom_get: sensor_reading_get
 
    - name: TargetTemperature
      description: "Target temperature with application-specific validation"
@@ -164,7 +146,6 @@ Each name must be a valid C identifier. Any field that is omitted defaults to th
        - min: 10.0
        - max: 40.0
      custom_validate: target_temp_validate
-     custom_set: target_temp_set
 
 Constraints by Type
 *******************
