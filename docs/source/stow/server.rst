@@ -87,7 +87,7 @@ The server revokes the subscriptions the new roles can no longer read.
 Writing a Transport
 ===================
 
-A transport for another link embeds a :any:`stow_transport`, which names the function that sends a message and the pool outgoing messages come from, and a :any:`stow_connection` for each client it carries. It opens a connection with :any:`stow_connection_open` when a client connects, passes each whole message to :any:`stow_connection_receive`, and closes the connection with :any:`stow_connection_close` when the client leaves. The COBS transport is a good starting point.
+A transport for another link embeds a :any:`stow_transport`, which names the function that sends a message, the pool outgoing messages come from and the headroom and tailroom reserved in each, and a :any:`stow_connection` for each client it carries. It opens a connection with :any:`stow_connection_open` when a client connects, passes each whole message to :any:`stow_connection_receive`, and closes the connection with :any:`stow_connection_close` when the client leaves. The COBS transport is a good starting point.
 
 API Reference
 =============

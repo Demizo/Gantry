@@ -318,7 +318,7 @@ static void notify_subscribers(const struct stow_item_const_metadata* item)
         }
     }
 
-    // Release the initial reference. Subscribers claim ownership of events they are passed.
+    // Release the initial reference. A subscriber that keeps an event takes its own reference.
     EVENT_UNREF(handle_event);
     EVENT_UNREF(copy_event);
 }

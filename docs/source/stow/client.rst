@@ -20,7 +20,7 @@ A client is built against the peer's schema, or only the items it uses. The app'
      ITEMS      BatteryLevel LedMode
    )
 
-The peer's schema is composed and validated as in the peer's own build. The app includes ``generated_device_stow_client.h``, which holds an ID per item (``DEVICE_ID_BATTERY_LEVEL``), the schema ``device_stow_client_schema``, and the peer's enums and structs, all under the prefix. A peer enum or struct identical to one in the local Stow is the local type, so ``device_Point_t`` is ``Point_t``. A client of more than ``CONFIG_STOW_CLIENT_MAX_ITEMS`` items fails to build.
+The peer's schema is composed with its fragments and validated as in the peer's own build, without a board fragment. The app includes ``generated_device_stow_client.h``, which holds an ID per item (``DEVICE_ID_BATTERY_LEVEL``), the schema ``device_stow_client_schema``, and the peer's enums and structs, all under the prefix. A peer enum or struct identical to one in the local Stow is the local type, so ``device_Point_t`` is ``Point_t``. A client of more than ``CONFIG_STOW_CLIENT_MAX_ITEMS`` items fails to build.
 
 Connecting
 ==========

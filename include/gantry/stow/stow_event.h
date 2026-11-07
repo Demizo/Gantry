@@ -49,7 +49,7 @@ enum stow_subscription_mode
 {
     STOW_SUBSCRIPTION_HANDLE, /**< Subscribers are notified of which value has been updated, the subscriber must
                                       read the current value from the stow. */
-    STOW_SUBSCRIPTION_COPY,   /**< Used for guaranteed delivery of every value. The notification contains a copy of
+    STOW_SUBSCRIPTION_COPY,   /**< For subscribers that need every value. The notification contains a copy of
                                       the value at the time when the notification occurred. */
     STOW_SUBSCRIPTION_COUNT
 };

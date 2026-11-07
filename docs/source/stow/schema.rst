@@ -126,7 +126,7 @@ An item's name is its identity across firmware versions. Changing an item's type
 Built-in Items
 **************
 
-The first two items in the Stow are built in and are not defined in the ``stow.yaml``. The first is the ``StowHash``, a SHA256 hash string of the current Stow description, which lets clients cache the description. The second is the ``FirmwareVersion``, a string derived from the Zephyr ``VERSION`` file.
+The first two items in the Stow are built in and are not defined in the ``stow.yaml``. The first is the ``StowHash``, a SHA256 hash string of the merged schema and the Zephyr ``VERSION`` file, which lets clients cache the description. When the application has a ``VERSION`` file, the second is the ``FirmwareVersion``, a string derived from it.
 
 Custom Interface
 ****************
@@ -448,7 +448,7 @@ Fragments are composed lowest to highest precedence:
 
 1. Fragments registered via ``gantry_stow_add_fragment()``, in registration order.
 2. The app's own ``stow.yaml`` content. This is applied on top of all registered fragments, so it's the natural place to override values for a specific app.
-3. An auto-discovered board fragment, ``boards/<BOARD>.stow.yaml``. Always highest precedence, if present.
+3. An auto-discovered board fragment, ``boards/<board target>.stow.yaml``, with the target's ``/`` replaced by ``_`` as in Zephyr's board ``.conf`` files (``boards/nrf52840dk_nrf52840.stow.yaml``). Always highest precedence, if present.
 
 Overrides
 ---------

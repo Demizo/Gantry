@@ -7,7 +7,7 @@ Overview
 
 The Stow API allows firmware modules to set, get, and subscribe to items in the Stow. The API is generic meaning the same interface can be used regardless of an item's data type. Tagged unions are used to ensure type safety alongside runtime type checking. Some data types exist on the stack while others live in reference counted memory blocks. The generic interface abstracts this complexity from the caller. 
 
-All Stow operations are validated against the given item's access controls and value constraints. It can be assumed that values in the Stow are always valid for a given item.
+Every set is validated against the item's value constraints, so values in the Stow can be assumed valid for their item. The ``_external`` variants also check the caller's roles against the item's permissions, see :ref:`Authentication <stow-authentication>`.
 
 The Stow API is non-blocking, thread-safe, and can be called from interrupt contexts. The permanent storage of persistent items is deferred. A flush occurs ``CONFIG_STOW_STORAGE_FLUSH_DELAY_MS`` after a write. Call :any:`stow_flush` from a thread context to persist everything pending immediately.
 
@@ -101,10 +101,10 @@ Subscriptions
 The Stow API allows modules to subscribe to items. The subscription callback will fire whenever the associated item is changed. Subscriptions can be by handle or copy:
 
 ``STOW_SUBSCRIPTION_HANDLE``
-   Handle subscriptions simply notify a subscriber *that* an item changed, not what value it changed to. The callback receives only the item ID. Subscribers must read the current value via :any:`STOW_GET`. Notably, an item's value may change by the time a subscriber reads the current value. Use this when you only care about the latest value.
+   Handle subscriptions simply notify a subscriber *that* an item changed, not what value it changed to. The callback's event names the item but carries no value. Subscribers must read the current value via :any:`STOW_GET`. Notably, an item's value may change by the time a subscriber reads the current value. Use this when you only care about the latest value.
 
 ``STOW_SUBSCRIPTION_COPY``
-   If guaranteed delivery is needed, copy subscriptions can be used. Copy subscriptions notify subscribers whenever an item's value changes, including the value that the item was changed to. The callback receives a copy of the value at the moment the update occurred. Use this for guaranteed delivery of every value.
+   Copy subscriptions notify subscribers whenever an item's value changes, including the value that the item was changed to. The callback receives a copy of the value at the moment the update occurred. Use this when every value matters, not only the latest. A notification is not guaranteed: it is skipped when no event can be allocated, and a subscriber that queues it drops it when the queue is full.
 
 .. code-block:: c
 
@@ -200,6 +200,8 @@ Items may optionally override the default get, set, and validation. These functi
       // Only allow even values
        return value.data.int_value % 2 == 0;
    }
+
+.. _stow-authentication:
 
 Authentication
 ==============
