@@ -45,7 +45,11 @@ LOG_MODULE_REGISTER(stow_storage, CONFIG_STOW_STORAGE_LOG_LEVEL);
 //**********************************************************
 
 static enum stow_item_id get_id_from_name(const char* name);
-static int delete_stored_value(const char* name);
+static char* alloc_settings_key(const char* name);
+static int delete_setting(const char* name);
+static int save_encoded(const struct stow_item_const_metadata* item, const uint8_t* bytes, size_t len);
+static int remove_stored_value(const struct stow_item_const_metadata* item);
+static int restore_encoded(const struct stow_item_const_metadata* item, const uint8_t* bytes, size_t len);
 static int stow_set_handler(const char* name, size_t len, settings_read_cb read_cb, void* cb_arg);
 
 //**********************************************************
@@ -89,31 +93,48 @@ static enum stow_item_id get_id_from_name(const char* name)
 }
 
 /**
- * @brief Delete a data item from storage
+ * @brief Allocate the Settings key that stores an item's value
  *
- * @param name The name of the item to delete
+ * @param name Name of the item
  *
- * @return SUCCESS when the item is deleted, otherwise the error code
+ * @return The terminated key, or NULL when no memory is available
+ * @acquires memory return on-non-null
  */
-static int delete_stored_value(const char* name)
+static char* alloc_settings_key(const char* name)
 {
-    int ret = SUCCESS;
-
     // The length of the setting with the stow prefix (+ 1 for '/', + 1 for null terminator)
     // SAFETY: Subtree and name strings are guaranteed to be terminated.
-    uint16_t settings_name_len = strlen(STOW_SETTINGS_SUBTREE) + 1 + strlen(name) + 1;
-    void* settings_name = MEM_ALLOC(settings_name_len);
-    if (settings_name == NULL)
+    uint16_t key_len = strlen(STOW_SETTINGS_SUBTREE) + 1 + strlen(name) + 1;
+    char* key = MEM_ALLOC(key_len);
+    if (key == NULL)
     {
-        LOG_ERR("Failed to allocate name during deletion of %s", name);
+        LOG_ERR("Failed to allocate the settings key of %s", name);
+        return NULL;
+    }
+
+    int len = snprintf(key, key_len, "%s/%s", STOW_SETTINGS_SUBTREE, name);
+    ASSERT(len == (key_len - 1), "Failed to construct settings key");
+
+    return key;
+}
+
+/**
+ * @brief Delete a value from the Settings subtree
+ *
+ * @param name The name the value is stored under
+ *
+ * @return SUCCESS when the value is deleted, otherwise the error code
+ */
+static int delete_setting(const char* name)
+{
+    char* key = alloc_settings_key(name);
+    if (key == NULL)
+    {
         return -ENOMEM;
     }
 
-    int len = snprintf(settings_name, settings_name_len, "%s/%s", STOW_SETTINGS_SUBTREE, name);
-    ASSERT(len == (settings_name_len - 1), "Failed to construct settings key");
-
-    ret = settings_delete(settings_name);
-    MEM_UNREF(settings_name);
+    int ret = settings_delete(key);
+    MEM_UNREF(key);
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to delete %s", name);
@@ -122,7 +143,106 @@ static int delete_stored_value(const char* name)
 }
 
 /**
- * @brief
+ * @brief Save an item's encoded value
+ *
+ * @param item The item the value belongs to
+ * @param bytes The encoded value
+ * @param len Length of the encoded value
+ *
+ * @return SUCCESS when the value is stored, otherwise the error code
+ */
+static int save_encoded(const struct stow_item_const_metadata* item, const uint8_t* bytes, size_t len)
+{
+    char* key = alloc_settings_key(item->name);
+    if (key == NULL)
+    {
+        return -ENOMEM;
+    }
+
+    int ret = settings_save_one(key, bytes, len);
+    MEM_UNREF(key);
+    return ret;
+}
+
+/**
+ * @brief Remove an item's stored value
+ *
+ * @param item The item whose value is removed
+ *
+ * @return SUCCESS when the value is deleted, otherwise the error code
+ */
+static int remove_stored_value(const struct stow_item_const_metadata* item) { return delete_setting(item->name); }
+
+/**
+ * @brief Restore an item from its stored, encoded value
+ *
+ * @details A stored value that fails to decode or validate, or that equals the default, is deleted, and the item keeps
+ * its default.
+ *
+ * @param item The item to restore
+ * @param bytes The stored value
+ * @param len Length of the stored value
+ *
+ * @return SUCCESS when the item holds the stored value or its default, otherwise the error code
+ */
+static int restore_encoded(const struct stow_item_const_metadata* item, const uint8_t* bytes, size_t len)
+{
+    /* A struct value takes a backup per level of nesting */
+    ZCBOR_STATE_D(decoder, STOW_DEPTH_MAX, bytes, len, 1, 0);
+    data_value_t decoded_value = { 0 };
+    int ret = item->interface->decode(decoder, &decoded_value);
+    if (ret != SUCCESS)
+    {
+        LOG_ERR("Failed to decode %s", item->name);
+        (void)remove_stored_value(item);
+        return ret;
+    }
+
+    if (!item->interface->validate(&item->constraints, decoded_value))
+    {
+        LOG_ERR("Stored value for %s was not valid", item->name);
+        item->interface->release(&decoded_value);
+        (void)remove_stored_value(item);
+        return -EINVAL;
+    }
+
+    if (item->custom_validate != NULL)
+    {
+        bool accepted = false;
+        CALL_WITHIN_TIME_BUDGET("custom_validate", accepted = item->custom_validate(item, decoded_value));
+        if (!accepted)
+        {
+            LOG_ERR("Stored value for %s failed custom validation", item->name);
+            item->interface->release(&decoded_value);
+            (void)remove_stored_value(item);
+            return -EINVAL;
+        }
+    }
+
+    data_value_t default_value = { .type = item->type, .data = item->default_value };
+    if (item->interface->is_equal(decoded_value, default_value))
+    {
+        item->interface->release(&decoded_value);
+        LOG_DBG("The stored value of %s matches the default value, deleting", item->name);
+        (void)remove_stored_value(item);
+        return ret;
+    }
+
+    ret = item->interface->set(item->value_ptr, decoded_value);
+    item->interface->release(&decoded_value);
+    if (ret != SUCCESS)
+    {
+        LOG_ERR("Failed to load %s (%d)", item->name, ret);
+        return ret;
+    }
+
+    LOG_DBG("Loaded %s from storage", item->name);
+
+    return ret;
+}
+
+/**
+ * @brief Restore an item from the value Settings holds for it
  *
  * @param name Name of the data item
  * @param len Stored length of the data item's value
@@ -133,12 +253,11 @@ static int delete_stored_value(const char* name)
  */
 static int stow_set_handler(const char* name, size_t len, settings_read_cb read_cb, void* cb_arg)
 {
-    int ret = SUCCESS;
     enum stow_item_id item_id = get_id_from_name(name);
     if (item_id == STOW_ID_COUNT)
     {
         LOG_WRN("%s is not a valid stow item, removing", name);
-        (void)delete_stored_value(name);
+        (void)delete_setting(name);
         return -EINVAL;
     }
 
@@ -156,62 +275,12 @@ static int stow_set_handler(const char* name, size_t len, settings_read_cb read_
     {
         LOG_ERR("Failed to read %s", name);
         MEM_UNREF(read_block);
-        (void)delete_stored_value(name);
+        (void)remove_stored_value(item);
         return -EIO;
     }
 
-    /* A struct value takes a backup per level of nesting */
-    ZCBOR_STATE_D(decoder, STOW_DEPTH_MAX, read_block, len, 1, 0);
-    data_value_t decoded_value = { 0 };
-    ret = item->interface->decode(decoder, &decoded_value);
+    int ret = restore_encoded(item, read_block, len);
     MEM_UNREF(read_block);
-    if (ret != SUCCESS)
-    {
-        LOG_ERR("Failed to decode %s", name);
-        (void)delete_stored_value(name);
-        return ret;
-    }
-
-    if (!item->interface->validate(&item->constraints, decoded_value))
-    {
-        LOG_ERR("Stored value for %s was not valid", name);
-        item->interface->release(&decoded_value);
-        (void)delete_stored_value(name);
-        return -EINVAL;
-    }
-
-    if (item->custom_validate != NULL)
-    {
-        bool accepted = false;
-        CALL_WITHIN_TIME_BUDGET("custom_validate", accepted = item->custom_validate(item, decoded_value));
-        if (!accepted)
-        {
-            LOG_ERR("Stored value for %s failed custom validation", name);
-            item->interface->release(&decoded_value);
-            (void)delete_stored_value(name);
-            return -EINVAL;
-        }
-    }
-
-    data_value_t default_value = { .type = item->type, .data = item->default_value };
-    if (item->interface->is_equal(decoded_value, default_value))
-    {
-        item->interface->release(&decoded_value);
-        LOG_DBG("The stored value of %s matches the default value, deleting", name);
-        (void)delete_stored_value(name);
-        return ret;
-    }
-
-    ret = item->interface->set(item->value_ptr, decoded_value);
-    item->interface->release(&decoded_value);
-    if (ret != SUCCESS)
-    {
-        LOG_ERR("Failed to load %s (%d)", name, ret);
-        return ret;
-    }
-
-    LOG_DBG("Loaded %s from storage", name);
-
     return ret;
 }
 
@@ -240,26 +309,10 @@ int stow_storage_load(void)
 
 int stow_storage_save_item(const struct stow_item_const_metadata* item)
 {
-    int ret = SUCCESS;
-
-    // The length of the setting with the stow prefix (+ 1 for '/', + 1 for null terminator)
-    // SAFETY: Subtree and name strings are guaranteed to be terminated.
-    uint16_t settings_name_len = strlen(STOW_SETTINGS_SUBTREE) + 1 + strlen(item->name) + 1;
-    void* settings_name = MEM_ALLOC(settings_name_len);
-    if (settings_name == NULL)
-    {
-        LOG_ERR("Failed to allocate name when saving %s", item->name);
-        return -ENOMEM;
-    }
-
-    int len = snprintf(settings_name, settings_name_len, "%s/%s", STOW_SETTINGS_SUBTREE, item->name);
-    ASSERT(len == (settings_name_len - 1), "Failed to construct settings key");
-
     void* encoded_value_block = MEM_ALLOC(CONFIG_STOW_ITEM_STORAGE_SIZE_MAX);
     if (encoded_value_block == NULL)
     {
         LOG_ERR("Failed to allocate encoded value block when saving %s", item->name);
-        MEM_UNREF(settings_name);
         return -ENOMEM;
     }
 
@@ -267,12 +320,11 @@ int stow_storage_save_item(const struct stow_item_const_metadata* item)
 
     data_value_t current_value = { 0 };
     uint32_t key = irq_lock();
-    ret = item->interface->get(item->value_ptr, &current_value);
+    int ret = item->interface->get(item->value_ptr, &current_value);
     irq_unlock(key);
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to get current value when saving %s (%d)", item->name, ret);
-        MEM_UNREF(settings_name);
         MEM_UNREF(encoded_value_block);
         return ret;
     }
@@ -282,13 +334,11 @@ int stow_storage_save_item(const struct stow_item_const_metadata* item)
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to encode value when saving %s (%d)", item->name, ret);
-        MEM_UNREF(settings_name);
         MEM_UNREF(encoded_value_block);
         return ret;
     }
 
-    ret = settings_save_one(settings_name, encoded_value_block, (encoder->payload - (uint8_t*)encoded_value_block));
-    MEM_UNREF(settings_name);
+    ret = save_encoded(item, encoded_value_block, (encoder->payload - (uint8_t*)encoded_value_block));
     MEM_UNREF(encoded_value_block);
     if (ret != SUCCESS)
     {
