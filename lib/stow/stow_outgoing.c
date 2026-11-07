@@ -16,7 +16,7 @@
 #include <gantry/ownership.h>
 #include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
-#include <gantry/stow/stow_transport.h>
+#include <gantry/stow/stow_outgoing.h>
 #include <stdbool.h>
 #include <sys/errno.h>
 #include <zephyr/net_buf.h>

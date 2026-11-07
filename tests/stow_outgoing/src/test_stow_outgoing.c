@@ -7,7 +7,7 @@
 #include <gantry/error.h>
 #include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
-#include <gantry/stow/stow_transport.h>
+#include <gantry/stow/stow_outgoing.h>
 #include <gantry/stow/types/stow_type_int.h>
 #include <string.h>
 #include <zephyr/kernel.h>

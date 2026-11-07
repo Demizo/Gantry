@@ -60,7 +60,7 @@ if(CONFIG_GANTRY_BUILD_LIBRARY)
       lib/stow/stow_connection.c
       lib/stow/stow_msg.c
       lib/stow/stow_runtime.c
-      lib/stow/stow_transport.c
+      lib/stow/stow_outgoing.c
     )
   endif()
 

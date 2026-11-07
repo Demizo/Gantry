@@ -25,7 +25,7 @@
 #include <zephyr/net_buf.h>
 
 /**
- * @addtogroup stow_server
+ * @addtogroup stow_transport
  * @{
  */
 

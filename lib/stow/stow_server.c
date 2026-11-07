@@ -21,6 +21,7 @@
 #include <gantry/stow/stow.h>
 #include <gantry/stow/stow_event.h>
 #include <gantry/stow/stow_msg.h>
+#include <gantry/stow/stow_outgoing.h>
 #include <gantry/stow/stow_runtime.h>
 #include <gantry/stow/stow_server.h>
 #include <generated_stow_items.h>

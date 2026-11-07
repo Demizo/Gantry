@@ -94,3 +94,6 @@ API Reference
 
 .. doxygengroup:: stow_server
    :content-only:
+
+.. doxygengroup:: stow_transport
+   :content-only:

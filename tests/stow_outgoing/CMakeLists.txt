@@ -15,7 +15,7 @@ target_sources(app PRIVATE
     ${GANTRY_LIB}/memory.c
     ${GANTRY_LIB}/stow/stow_connection.c
     ${GANTRY_LIB}/stow/stow_msg.c
-    ${GANTRY_LIB}/stow/stow_transport.c
+    ${GANTRY_LIB}/stow/stow_outgoing.c
     ${GANTRY_LIB}/stow/types/stow_type_enum.c
     ${GANTRY_LIB}/stow/types/stow_type_int.c
     ${GANTRY_LIB}/stow/types/stow_type_float.c

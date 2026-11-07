@@ -18,6 +18,7 @@ By taking a data-driven approach to application architecture, most device functi
    Exposing the Stow to Clients <server>
    Reading Another Device's Stow <client>
    Protocol Reference <protocol>
+   Internals Reference <internals>
 
 How It Works
 ============

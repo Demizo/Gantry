@@ -25,7 +25,7 @@
 #include <zephyr/sys/util.h>
 
 /**
- * @addtogroup stow_server
+ * @addtogroup stow_msg Stow Message Codec
  * @{
  */
 

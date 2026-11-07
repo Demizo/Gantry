@@ -17,8 +17,8 @@
 #include <gantry/stow/stow_client.h>
 #include <gantry/stow/stow_connection.h>
 #include <gantry/stow/stow_msg.h>
+#include <gantry/stow/stow_outgoing.h>
 #include <gantry/stow/stow_runtime.h>
-#include <gantry/stow/stow_transport.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <zephyr/kernel.h>
