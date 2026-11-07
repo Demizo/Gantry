@@ -12,6 +12,7 @@ By taking a data-driven approach to application architecture, most device functi
 .. toctree::
    :maxdepth: 1
 
+   Architecture <architecture>
    Defining Items <schema>
    Using the Stow in Firmware <api>
    Exposing the Stow to Clients <server>
