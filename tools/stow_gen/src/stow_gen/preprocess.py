@@ -399,6 +399,7 @@ def preprocess_items(
                 "struct_default_fields": struct_default_fields,
                 "struct_pre_decls": struct_pre_decls,
                 "custom_validate": item.get("custom_validate", ""),
+                "backend": item.get("backend", ""),
             }
         )
         result.append(item)
@@ -438,6 +439,7 @@ def make_builtin_string_item(
         "struct_default_fields": [],
         "struct_pre_decls": [],
         "custom_validate": "",
+        "backend": "",
     }
 
 

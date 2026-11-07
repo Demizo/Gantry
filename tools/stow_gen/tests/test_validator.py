@@ -58,3 +58,25 @@ def test_quoted_names_are_accepted():
 def test_names_yaml_reads_as_non_strings_are_rejected(written, unquoted, where):
     with pytest.raises(ValueError, match=re.escape(f"{where}: name must be")):
         validate(yaml.safe_load(SCHEMA.replace(written, unquoted)))
+
+
+@pytest.mark.parametrize("storage", ["PERSISTENT", "TOFU"])
+def test_a_backend_is_accepted_on_stored_items(storage):
+    schema = SCHEMA.replace("storage: EPHEMERAL", f"storage: {storage}")
+    validate(yaml.safe_load(schema + "    backend: secure\n"))
+
+
+def test_a_backend_is_rejected_on_ephemeral_items():
+    with pytest.raises(
+        ValueError,
+        match=re.escape("item 'Level': 'backend' requires storage PERSISTENT or TOFU"),
+    ):
+        validate(yaml.safe_load(SCHEMA + "    backend: secure\n"))
+
+
+def test_a_backend_name_must_be_a_c_identifier():
+    schema = SCHEMA.replace("storage: EPHEMERAL", "storage: PERSISTENT")
+    with pytest.raises(
+        ValueError, match=re.escape("'backend' must be a valid C identifier")
+    ):
+        validate(yaml.safe_load(schema + "    backend: secure-element\n"))

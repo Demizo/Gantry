@@ -34,6 +34,14 @@ extern bool {{ sym }}(const struct stow_item_const_metadata* item, data_value_t 
 {% endfor %}
 
 //**********************************************************
+//* Storage backend externs
+//**********************************************************
+
+{% for backend_name in backend_externs %}
+extern const struct stow_storage_backend stow_storage_backend_{{ backend_name }};
+{% endfor %}
+
+//**********************************************************
 //* Static Variable Definitions
 //**********************************************************
 
@@ -129,6 +137,7 @@ const struct stow_item_const_metadata
                 .categories     = {{ item.categories_array_name }},
                 .category_count = {{ item.item_categories | length }},
                 .storage_type = {{ item.c_storage_enum }},
+                .backend = {% if item.backend %}&stow_storage_backend_{{ item.backend }}{% else %}NULL{% endif %},
                 .permissions = { {{ item.c_read_perm }}, {{ item.c_write_perm }} },
                 .type = {{ item.c_type_enum }},
                 .interface = &{{ item.c_interface }},

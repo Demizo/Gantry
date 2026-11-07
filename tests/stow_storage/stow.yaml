@@ -45,3 +45,17 @@ items:
         value: 0
     constraints:
       - struct: Setting
+
+  - name: TestBackendLevel
+    description: "A persistent int item kept in the RAM backend"
+    categories: [General]
+    type: INT
+    storage: PERSISTENT
+    permissions:
+      - read: ANY
+      - write: ANY
+    default: 0
+    constraints:
+      - min: 0
+      - max: 100
+    backend: ram

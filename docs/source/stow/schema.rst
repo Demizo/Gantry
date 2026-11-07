@@ -111,6 +111,7 @@ Items are the individual data entries in the Stow. Each item has:
 - ``default``: The default value of the item.
 - ``constraints``: The item's value constraints.
 - ``custom_validate`` *(optional)*: Name of a C function that can reject values the constraints accept. See :ref:`stow-custom-validation`.
+- ``backend`` *(optional)*: Name of the :ref:`storage backend <stow-storage-backends>` that keeps a ``PERSISTENT`` or ``TOFU`` item's stored value.
 
 Firmware names an item by its ``STOW_ID_<NAME>`` ID (e.g. ``STOW_ID_DEVICE_NAME``).
 
@@ -366,6 +367,24 @@ Storage Types
      - Keeps its value across reboots in non-volatile storage.
    * - ``TOFU`` (trust on first use)
      - Can be written only while it holds its default, and never changes after that.
+
+A ``PERSISTENT`` or ``TOFU`` item keeps its stored value in Zephyr Settings unless it names a ``backend``, a C identifier the application defines as a :ref:`storage backend <stow-storage-backends>`. Clients never see the backend, and an ``EPHEMERAL`` item can't have one.
+
+.. code-block:: yaml
+
+   - name: ProvisioningToken
+     description: "Provisioning token kept in secure storage"
+     categories: [System]
+     type: BYTE_ARRAY
+     storage: TOFU
+     permissions:
+       - read: INTERNAL
+       - write: [Developer]
+     default: []
+     constraints:
+       - min_len: 0
+       - max_len: 32
+     backend: secure
 
 Enumerations
 ------------

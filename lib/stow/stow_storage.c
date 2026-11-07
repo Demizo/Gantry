@@ -51,6 +51,8 @@ static int save_encoded(const struct stow_item_const_metadata* item, const uint8
 static int remove_stored_value(const struct stow_item_const_metadata* item);
 static int restore_encoded(const struct stow_item_const_metadata* item, const uint8_t* bytes, size_t len);
 static int stow_set_handler(const char* name, size_t len, settings_read_cb read_cb, void* cb_arg);
+static int load_settings(void);
+static int load_from_backend(const struct stow_item_const_metadata* item);
 
 //**********************************************************
 //* Static Variable Definitions
@@ -153,6 +155,11 @@ static int delete_setting(const char* name)
  */
 static int save_encoded(const struct stow_item_const_metadata* item, const uint8_t* bytes, size_t len)
 {
+    if (item->backend != NULL)
+    {
+        return item->backend->save(item, bytes, len);
+    }
+
     char* key = alloc_settings_key(item->name);
     if (key == NULL)
     {
@@ -171,7 +178,20 @@ static int save_encoded(const struct stow_item_const_metadata* item, const uint8
  *
  * @return SUCCESS when the value is deleted, otherwise the error code
  */
-static int remove_stored_value(const struct stow_item_const_metadata* item) { return delete_setting(item->name); }
+static int remove_stored_value(const struct stow_item_const_metadata* item)
+{
+    if (item->backend == NULL)
+    {
+        return delete_setting(item->name);
+    }
+
+    int ret = item->backend->remove(item);
+    if (ret != SUCCESS)
+    {
+        LOG_ERR("Failed to delete %s from its backend (%d)", item->name, ret);
+    }
+    return ret;
+}
 
 /**
  * @brief Restore an item from its stored, encoded value
@@ -262,6 +282,12 @@ static int stow_set_handler(const char* name, size_t len, settings_read_cb read_
     }
 
     const struct stow_item_const_metadata* item = &g_stow_const_metadata[item_id];
+    if (item->backend != NULL)
+    {
+        LOG_WRN("%s is kept in its backend, removing it from settings", name);
+        (void)delete_setting(name);
+        return -EINVAL;
+    }
 
     void* read_block = MEM_ALLOC(len);
     if (read_block == NULL)
@@ -284,14 +310,14 @@ static int stow_set_handler(const char* name, size_t len, settings_read_cb read_
     return ret;
 }
 
-//**********************************************************
-//* Public Function Definitions
-//**********************************************************
-
-int stow_storage_load(void)
+/**
+ * @brief Restore the items whose values Zephyr Settings holds
+ *
+ * @return SUCCESS when the Settings subtree loaded, otherwise the error code
+ */
+static int load_settings(void)
 {
-    int ret = SUCCESS;
-    ret = settings_subsys_init();
+    int ret = settings_subsys_init();
     if (ret != SUCCESS)
     {
         LOG_ERR("Failed to initialize settings subsystem (%d)", ret);
@@ -305,6 +331,73 @@ int stow_storage_load(void)
     }
 
     return ret;
+}
+
+/**
+ * @brief Restore an item from the value its backend holds
+ *
+ * @param item The item to restore, which has a backend
+ *
+ * @return SUCCESS when the backend loaded, otherwise the error code
+ */
+static int load_from_backend(const struct stow_item_const_metadata* item)
+{
+    void* stored_block = MEM_ALLOC(CONFIG_STOW_ITEM_STORAGE_SIZE_MAX);
+    if (stored_block == NULL)
+    {
+        LOG_ERR("Failed to allocate a block to load %s", item->name);
+        return -ENOMEM;
+    }
+
+    ssize_t stored_len = item->backend->load(item, stored_block, CONFIG_STOW_ITEM_STORAGE_SIZE_MAX);
+    if (stored_len < 0)
+    {
+        LOG_ERR("Failed to load %s from its backend (%d)", item->name, (int)stored_len);
+        MEM_UNREF(stored_block);
+        return (int)stored_len;
+    }
+
+    if (stored_len > CONFIG_STOW_ITEM_STORAGE_SIZE_MAX)
+    {
+        LOG_ERR(
+            "The backend of %s loaded %d bytes into %d", item->name, (int)stored_len,
+            CONFIG_STOW_ITEM_STORAGE_SIZE_MAX);
+        MEM_UNREF(stored_block);
+        return -EOVERFLOW;
+    }
+
+    if (stored_len > 0)
+    {
+        (void)restore_encoded(item, stored_block, stored_len);
+    }
+    MEM_UNREF(stored_block);
+    return SUCCESS;
+}
+
+//**********************************************************
+//* Public Function Definitions
+//**********************************************************
+
+int stow_storage_load(void)
+{
+    int first_error = load_settings();
+
+    for (int i = 0; i < STOW_ID_COUNT; i++)
+    {
+        const struct stow_item_const_metadata* item = &g_stow_const_metadata[i];
+        if (item->backend == NULL)
+        {
+            continue;
+        }
+
+        int ret = load_from_backend(item);
+        if (first_error == SUCCESS)
+        {
+            first_error = ret;
+        }
+    }
+
+    return first_error;
 }
 
 int stow_storage_save_item(const struct stow_item_const_metadata* item)

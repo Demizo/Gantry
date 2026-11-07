@@ -184,6 +184,8 @@ struct stow_item_interface
         const union stow_constraints* constraints); /**< Function to encode the type-specific constraints */
 };
 
+struct stow_storage_backend;
+
 /**
  * @brief Constant metadata for stow items
  */
@@ -194,6 +196,7 @@ struct stow_item_const_metadata
     const char* const* categories; /**< Pointer to array of category names */
     uint8_t category_count;        /**< Number of categories */
     enum stow_storage_type storage_type;         /**< Storage type of the data item */
+    const struct stow_storage_backend* backend;  /**< Where the stored value is kept, or NULL for Zephyr Settings */
     struct stow_permissions permissions;         /**< Read/write permissions for the data item */
     enum stow_item_type type;                    /**< Type of the data item */
     const struct stow_item_interface* interface; /**< Common interface for data items */

@@ -90,6 +90,9 @@ def generate(
             item["custom_validate"] for item in items if item["custom_validate"]
         )
     )
+    backend_externs = list(
+        dict.fromkeys(item["backend"] for item in items if item["backend"])
+    )
 
     env = template_environment()
 
@@ -101,6 +104,7 @@ def generate(
         "categories_meta": categories_meta,
         "roles": roles,
         "custom_validate_externs": custom_validate_externs,
+        "backend_externs": backend_externs,
         "category_sets": category_sets,
     }
 

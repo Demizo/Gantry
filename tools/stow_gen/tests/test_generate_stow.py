@@ -76,3 +76,23 @@ def test_a_schema_error_fails_with_its_reason(tmp_path: Path):
     result = _peer_client(_schema(tmp_path), tmp_path / "out", "Missing")
     assert result.returncode == 1
     assert "no item(s) ['Missing']" in result.stderr
+
+
+def test_items_reference_their_backend_and_others_have_none(tmp_path: Path):
+    level = SCHEMA["items"][0]
+    stored = {**level, "storage": "PERSISTENT", "backend": "secure"}
+    sealed = {**stored, "name": "Sealed", "storage": "TOFU"}
+    schema = tmp_path / "stow.yaml"
+    schema.write_text(
+        yaml.safe_dump(
+            {**SCHEMA, "items": [level, {**stored, "name": "Stored"}, sealed]}
+        )
+    )
+
+    out = tmp_path / "out"
+    _items(schema, out)
+    items = (out / "src" / "stow" / "generated_stow_items.c").read_text()
+    extern = "extern const struct stow_storage_backend stow_storage_backend_secure;"
+    assert items.count(extern) == 1
+    assert items.count(".backend = &stow_storage_backend_secure,") == 2
+    assert ".backend = NULL," in items

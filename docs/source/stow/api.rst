@@ -21,6 +21,29 @@ Storage
 
 Changes to persistent values are stored using Zephyr's Settings module. The Zephyr Settings module supports various storage backends to choose from, custom backends can also be defined.
 
+.. _stow-storage-backends:
+
+Storage Backends
+----------------
+
+An item that names a ``backend`` in the :doc:`schema </stow/schema>` keeps its stored value there instead of in Zephyr Settings. The application defines the backend with :any:`STOW_STORAGE_BACKEND_DEFINE` as three functions that load, save and remove an item's encoded bytes, as :any:`stow_storage_backend` describes. The Stow still holds the value and validates what loads.
+
+.. code-block:: c
+
+   static ssize_t secure_load(const struct stow_item_const_metadata* item, uint8_t* buf, size_t capacity)
+   {
+       return secure_read(item->name, buf, capacity);
+   }
+
+   static int secure_save(const struct stow_item_const_metadata* item, const uint8_t* bytes, size_t len)
+   {
+       return secure_write(item->name, bytes, len);
+   }
+
+   static int secure_remove(const struct stow_item_const_metadata* item) { return secure_erase(item->name); }
+
+   STOW_STORAGE_BACKEND_DEFINE(secure, secure_load, secure_save, secure_remove);
+
 Validation
 ----------
 
