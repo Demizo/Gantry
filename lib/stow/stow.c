@@ -7,7 +7,7 @@
 /**
  * @file
  * @author Demizo (demizodemazo@gmail.com)
- * @brief Core internal stow interface
+ * @brief Stow item values, access checks and subscriptions
  *
  *
  */
@@ -42,6 +42,17 @@ struct stow_subscriber_node
 {
     sys_snode_t node;                      /**< Linked list node */
     struct stow_subscription subscription; /**< The stow subscription */
+};
+
+/**
+ * @brief Dynamic metadata for stow items
+ */
+struct stow_item_dynamic_metadata
+{
+    sys_slist_t subscribers;     /**< List of subscribers to the item */
+    bool has_handle_subscribers; /**< Whether any subscriber uses @ref STOW_SUBSCRIPTION_HANDLE */
+    bool has_copy_subscribers;   /**< Whether any subscriber uses @ref STOW_SUBSCRIPTION_COPY */
+    bool dirty;                  /**< Whether the item has changed since its last save */
 };
 
 /** @cond INTERNAL_HIDDEN */
@@ -555,29 +566,6 @@ void stow_ref(enum stow_item_id id, data_value_t* value)
 {
     const struct stow_item_const_metadata* item = &g_stow_const_metadata[id];
     item->interface->ref(value);
-}
-
-int stow_encode(zcbor_state_t* encoder, enum stow_item_id id, data_value_t value)
-{
-    const struct stow_item_const_metadata* item = &g_stow_const_metadata[id];
-    return item->interface->encode(encoder, value);
-}
-
-int stow_decode(zcbor_state_t* decoder, enum stow_item_id id, data_value_t* out_value)
-{
-    const struct stow_item_const_metadata* item = &g_stow_const_metadata[id];
-    return item->interface->decode(decoder, out_value);
-}
-
-int stow_subscribe_external(stow_role_t roles, enum stow_item_id id, struct stow_subscription* subscription)
-{
-    if (!stow_can_read(roles, id))
-    {
-        LOG_ERR("Insufficient permissions to subscribe to item id: %d", id);
-        return -EACCES;
-    }
-
-    return stow_subscribe(id, subscription);
 }
 
 int stow_subscribe(enum stow_item_id id, struct stow_subscription* subscription)

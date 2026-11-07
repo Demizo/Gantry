@@ -6,7 +6,7 @@
 
 /**
  * @file
- * @brief Core internal interface for the stow
+ * @brief Read, write and subscribe to Stow items
  *
  * @author Demizo (demizodemazo@gmail.com)
  *
@@ -23,7 +23,6 @@
 #include <stddef.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/iterable_sections.h>
-#include <zephyr/sys/slist.h>
 #include <zephyr/sys/util_macro.h>
 
 /**
@@ -57,17 +56,6 @@ struct stow_subscription
 {
     enum stow_subscription_mode mode; /**< Subscription mode */
     stow_subscription_cb cb;          /**< Callback */
-};
-
-/**
- * @brief Dynamic metadata for stow items
- */
-struct stow_item_dynamic_metadata
-{
-    sys_slist_t subscribers;     /**< List of subscribers to the item */
-    bool has_handle_subscribers; /**< Whether any subscriber uses @ref STOW_SUBSCRIPTION_HANDLE */
-    bool has_copy_subscribers;   /**< Whether any subscriber uses @ref STOW_SUBSCRIPTION_COPY */
-    bool dirty;                  /**< Whether the item has changed since its last save */
 };
 
 /**
@@ -261,39 +249,6 @@ void stow_ref(enum stow_item_id id, data_value_t* value);
 #define STOW_REF(id, value) TRACE_WRAP_VOID(stow_ref(id, value))
 
 /**
- * @brief Encode a data item value as CBOR
- *
- * @param encoder CBOR encoder instance
- * @param id Item ID, used to determine the data type
- * @param value The value to encode
- *
- * @return SUCCESS when the value was encoded
- * @return -ENOMEM when the encoder lacks room to encode the value
- */
-int stow_encode(zcbor_state_t* encoder, enum stow_item_id id, data_value_t value);
-
-/**
- * @brief Decode a data item value from CBOR
- *
- * @param[in] decoder CBOR decoder instance
- * @param[in] id Item ID, used to determine the data type
- * @param[out] out_value Pointer populated with the decoded value
- *
- * @return SUCCESS when the value was decoded
- * @return -EBADMSG when the CBOR value could not be decoded
- * @return -ENOMEM when memory cannot be allocated for the decoded value
- * @acquires memory out_value on-success
- */
-int stow_decode(zcbor_state_t* decoder, enum stow_item_id id, data_value_t* out_value);
-
-/**
- * @brief Convenience macro for @ref stow_decode with debug tracing
- *
- * @acquires memory out_value on-success
- */
-#define STOW_DECODE(decoder, id, out_value) TRACE_WRAP(stow_decode(decoder, id, out_value))
-
-/**
  * @brief Subscribe to a data item
  *
  * @note Safe to call from interrupt context.
@@ -306,22 +261,6 @@ int stow_decode(zcbor_state_t* decoder, enum stow_item_id id, data_value_t* out_
  * @return -ENOMEM when there is no memory to create a subscription
  */
 int stow_subscribe(enum stow_item_id id, struct stow_subscription* subscription);
-
-/**
- * @brief Subscribe to a data item on behalf of an external client
- *
- * @details Checks @p roles against the item's read permissions before delegating to @ref stow_subscribe.
- *
- * @param roles The caller's role bitmask
- * @param id Item ID to subscribe to
- * @param subscription The stow subscription
- *
- * @return SUCCESS when the subscription is added
- * @return -EACCES when the caller's role has no overlap with the item's read permission mask
- * @return -EALREADY when the requested subscription already exists
- * @return -ENOMEM when there is no memory to create a subscription
- */
-int stow_subscribe_external(stow_role_t roles, enum stow_item_id id, struct stow_subscription* subscription);
 
 /**
  * @brief Unsubscribe from a data item

@@ -31,7 +31,7 @@ The Stow has no migration mechanism, but the automatic validation should cover m
 Get Items
 =========
 
-Use :any:`STOW_GET` to read an item's current value. **Always** call :any:`STOW_RELEASE` when finished with the value retrieved by :any:`STOW_GET`. This allows types that are reference-counted to be released, it is a noop for other types. The :doc:`Resource Checker </resource_checker/index>` will verify that values are released. The same applies to :any:`STOW_GET_EXTERNAL` and :any:`STOW_DECODE`. If the call fails nothing was retrieved and there is nothing to release. To keep a value beyond its release, take another reference with :any:`STOW_REF` and release it with :any:`STOW_RELEASE`.
+Use :any:`STOW_GET` to read an item's current value. **Always** call :any:`STOW_RELEASE` when finished with the value retrieved by :any:`STOW_GET`. This allows types that are reference-counted to be released, it is a noop for other types. The :doc:`Resource Checker </resource_checker/index>` will verify that values are released. The same applies to :any:`STOW_GET_EXTERNAL`. If the call fails nothing was retrieved and there is nothing to release. To keep a value beyond its release, take another reference with :any:`STOW_REF` and release it with :any:`STOW_RELEASE`.
 
 .. code-block:: c
 
@@ -132,26 +132,6 @@ If a subscription will be alive for the full lifetime of the app, a static subsc
 
 The debug options ``CONFIG_STOW_CALLBACK_TIME_ASSERT`` and ``CONFIG_STOW_CALLBACK_TIME_BUDGET_US`` can be used to ensure callbacks don't exceed the defined time budget.
 
-Encode & Decode
-===============
-
-Items can be serialized to and from CBOR. Items are encoded when stored in non-volatile storage as well as when transmitted over the Stow Protocol. The value from :any:`STOW_DECODE` **must always** be released with :any:`STOW_RELEASE`. 
-
-.. code-block:: c
-
-   uint8_t buf[256];
-   ZCBOR_STATE_E(encoder, 1, buf, sizeof(buf), 1);
-
-   data_value_t val = {0};
-   STOW_GET(STOW_ID_TEST_INT, &val);
-   stow_encode(encoder, STOW_ID_TEST_INT, val);
-   STOW_RELEASE(STOW_ID_TEST_INT, &val);
-
-   ZCBOR_STATE_D(decoder, 1, buf, sizeof(buf), 1, 0);
-   data_value_t decoded = {0};
-   STOW_DECODE(decoder, STOW_ID_TEST_INT, &decoded);
-   STOW_RELEASE(STOW_ID_TEST_INT, &decoded);
-
 .. _stow-custom-interface:
 
 Custom Interface
@@ -208,7 +188,7 @@ Authentication
 
 Each Stow item has access controls for reading and writing values. The internal API (:any:`stow_set`, :any:`stow_get`, :any:`stow_subscribe`) takes no role parameter and performs no permission check. Internal firmware modules always have full access.
 
-Callers that must be checked against an item's permissions use the external variants instead: :any:`stow_set_external`, :any:`stow_get_external`, and :any:`stow_subscribe_external`. The Stow server is the primary example, with the roles each client's connection holds (see :doc:`server`). Each function takes a bitfield of the caller's current roles, checks it against the item's permission mask, and delegates to the corresponding core function on success.
+Callers that must be checked against an item's permissions use the external variants instead: :any:`stow_set_external` and :any:`stow_get_external`. The Stow server is the primary example, with the roles each client's connection holds (see :doc:`server`). Each function takes a bitfield of the caller's current roles, checks it against the item's permission mask, and delegates to the corresponding core function on success. Subscribe has no external variant, because one subscription can serve many callers: the server holds one for every connection and checks each connection with :any:`stow_can_read`.
 
 Each item's permissions are defined by a bitfield of roles. Roles can be defined in the :doc:`schema </stow/schema>`. If the caller has **any** of the allowed roles, it has access. A permission mask of ``STOW_ROLE_INTERNAL`` (``0``) marks an item as internal-only, so no external caller can access it.
 

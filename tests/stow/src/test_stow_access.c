@@ -69,14 +69,6 @@ ZTEST(stow_access, test_external_read_allowed_for_read_only_item)
     stow_release(STOW_ID_TEST_READ_ONLY, &val);
 }
 
-ZTEST(stow_access, test_external_subscribe_allowed_for_read_only_item)
-{
-    struct stow_subscription sub = { .mode = STOW_SUBSCRIPTION_HANDLE, .cb = NULL };
-    int ret = stow_subscribe_external(STOW_ROLE_ANY, STOW_ID_TEST_READ_ONLY, &sub);
-    zassert_equal(ret, 0);
-    stow_unsubscribe(STOW_ID_TEST_READ_ONLY, &sub);
-}
-
 ZTEST(stow_access, test_invalid_id)
 {
     zassert_false(stow_is_id_valid(STOW_ID_COUNT));

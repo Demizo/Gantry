@@ -141,7 +141,8 @@ ZTEST(stow_nested_struct, test_encode_decode_roundtrip)
     zcbor_state_t enc[4];
     zcbor_new_encode_state(enc, ARRAY_SIZE(enc), cbor_buf, sizeof(cbor_buf), 1);
 
-    int ret = stow_encode(enc, STOW_ID_TEST_NESTED_STRUCT_ITEM, val);
+    const struct stow_item_interface* interface = g_stow_const_metadata[STOW_ID_TEST_NESTED_STRUCT_ITEM].interface;
+    int ret = interface->encode(enc, val);
     zassert_equal(ret, 0);
 
     size_t encoded_len = enc[0].payload - cbor_buf;
@@ -149,7 +150,7 @@ ZTEST(stow_nested_struct, test_encode_decode_roundtrip)
     zcbor_new_decode_state(dec, ARRAY_SIZE(dec), cbor_buf, encoded_len, 1, NULL, 0);
 
     data_value_t decoded;
-    ret = stow_decode(dec, STOW_ID_TEST_NESTED_STRUCT_ITEM, &decoded);
+    ret = interface->decode(dec, &decoded);
     zassert_equal(ret, 0);
     zassert_equal(decoded.type, STOW_ITEM_TYPE_STRUCT);
 

@@ -448,7 +448,7 @@ static int apply_set(struct server_session* session, const struct stow_msg_entry
  *
  * @return SUCCESS when the session is subscribed, including when it already was
  * @return -EACCES when the session's roles cannot read the item
- * @return the error from @ref stow_subscribe_external
+ * @return the error from @ref stow_subscribe
  */
 static int apply_subscribe(struct server_session* session, const struct stow_msg_entry* entry)
 {
@@ -465,7 +465,7 @@ static int apply_subscribe(struct server_session* session, const struct stow_msg
 
     if (item_subscription_counts[id] == 0)
     {
-        int ret = stow_subscribe_external(session->roles, id, &stow_server_subscription);
+        int ret = stow_subscribe(id, &stow_server_subscription);
         if (ret != SUCCESS)
         {
             return ret;
