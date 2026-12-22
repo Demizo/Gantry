@@ -43,6 +43,7 @@ class _Frame:
     kind: Literal["loop", "switch"]
     break_target: BasicBlock
     continue_target: BasicBlock | None = None
+    switch_head: BasicBlock | None = None
 
 
 class _CFGBuilder:
@@ -276,40 +277,29 @@ class _CFGBuilder:
             current = self.new_block()
         self.record(current, node.child_by_field_name("condition"))
         body = node.child_by_field_name("body")
-        case_nodes = [c for c in body.named_children if c.type == "case_statement"]
-
         after = self.new_block()
-        self.frames.append(_Frame(kind="switch", break_target=after))
-
-        case_blocks = []
-        has_default = False
-        for case in case_nodes:
-            block = self.new_block()
-            case_blocks.append(block)
-            self.add_edge(current, block)
-            if case.child_by_field_name("value") is None:
-                has_default = True
-        if not has_default:
+        # A default inside an `#if` may be compiled out, so only one directly in the body is sure to be there
+        if not any(_is_default(statement) for statement in body.named_children):
             self.add_edge(current, after)
 
-        previous_exit = None
-        for case, block in zip(case_nodes, case_blocks, strict=True):
-            if previous_exit is not None:
-                self.add_edge(previous_exit, block)
-            value_node = case.child_by_field_name("value")
-            statement_nodes = [
-                c
-                for c in case.named_children
-                if value_node is None or c.id != value_node.id
-            ]
-            case_current = block
-            for statement in statement_nodes:
-                case_current = self.build_stmt(statement, case_current)
-            previous_exit = case_current
-        self.add_edge(previous_exit, after)
-
+        self.frames.append(
+            _Frame(kind="switch", break_target=after, switch_head=current)
+        )
+        self.add_edge(self.build_compound(body, None), after)
         self.frames.pop()
         return after
+
+    def build_case(self, node: Node, current: BasicBlock | None) -> BasicBlock | None:
+        block = self.new_block()
+        for frame in reversed(self.frames):
+            if frame.kind == "switch":
+                self.add_edge(frame.switch_head, block)
+                break
+        self.add_edge(current, block)
+        value = node.child_by_field_name("value")
+        return self.build_statements(
+            [child for child in node.named_children if child != value], block
+        )
 
     def build_preprocessor_conditional(
         self, node: Node, current: BasicBlock | None
@@ -353,6 +343,10 @@ def _arm_statements(arm: Node) -> list[Node]:
     return [child for child in arm.named_children if child not in directive]
 
 
+def _is_default(node: Node) -> bool:
+    return node.type == "case_statement" and node.child_by_field_name("value") is None
+
+
 def _always_true(condition: Node | None) -> bool:
     """A `while (1)` or `while (true)` loop is left only by break, return or goto, like `for (;;)`."""
     condition = strip_parentheses(condition)
@@ -376,6 +370,7 @@ _STMT_HANDLERS = {
     "do_statement": _CFGBuilder.build_do,
     "for_statement": _CFGBuilder.build_for,
     "switch_statement": _CFGBuilder.build_switch,
+    "case_statement": _CFGBuilder.build_case,
     "preproc_if": _CFGBuilder.build_preprocessor_conditional,
     "preproc_ifdef": _CFGBuilder.build_preprocessor_conditional,
 }

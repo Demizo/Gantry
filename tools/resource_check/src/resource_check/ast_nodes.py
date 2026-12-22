@@ -180,7 +180,8 @@ def is_returned(call_node: Node) -> bool:
 
 
 def contains_label(node: Node) -> bool:
-    return node.type == "labeled_statement" or any(
+    """Whether a jump may enter `node`, at a `goto` label or a `case`."""
+    return node.type in ("labeled_statement", "case_statement") or any(
         contains_label(child) for child in node.children
     )
 
