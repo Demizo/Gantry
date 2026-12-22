@@ -7,6 +7,7 @@ from .ast_nodes import (
     contains_label,
     find_calls,
     find_writes,
+    function_body,
     strip_parentheses,
     text,
 )
@@ -73,7 +74,7 @@ class _CFGBuilder:
 
     def build(self, function_node: Node) -> CFG:
         entry = self.new_block()
-        body = function_node.child_by_field_name("body")
+        body = function_body(function_node)
         end = self.build_compound(body, entry)
         # A void function's last path has no return statement
         self.build_return(body.children[-1], end)

@@ -1,5 +1,16 @@
 from tree_sitter import Node
 
+# What may stand between a function and the top of the file.
+_FILE_SCOPE_WRAPPERS = (
+    "preproc_if",
+    "preproc_ifdef",
+    "preproc_elif",
+    "preproc_elifdef",
+    "preproc_else",
+    "linkage_specification",
+    "declaration_list",
+)
+
 
 def text(node: Node | None) -> str:
     return node.text.decode("utf-8") if node is not None else ""
@@ -7,6 +18,24 @@ def text(node: Node | None) -> str:
 
 def line(node: Node) -> int:
     return node.start_point[0] + 1
+
+
+def is_function(node: Node) -> bool:
+    """Whether `node` is a function. One defined through a macro, as in `ZTEST(suite, name) { ... }`, parses as the
+    macro's call and then a block at file scope, and the block stands for the function.
+    """
+    if node.type != "compound_statement":
+        return node.type == "function_definition"
+    parent = node.parent
+    while parent.type in _FILE_SCOPE_WRAPPERS:
+        parent = parent.parent
+    return parent.type == "translation_unit"
+
+
+def function_body(function: Node) -> Node:
+    if function.type == "compound_statement":
+        return function
+    return function.child_by_field_name("body")
 
 
 def find_calls(node: Node | None) -> list[Node]:

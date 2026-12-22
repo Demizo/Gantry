@@ -3,6 +3,7 @@ from collections.abc import Callable
 from tree_sitter import Node
 
 from .ast_nodes import (
+    function_body,
     is_assignment,
     iter_nodes,
     result_identifier,
@@ -262,7 +263,7 @@ def _returns_unchanged(
 
 def find_null_edges(cfg: CFG, parameter: Name) -> set[Edge]:
     """Edges on the arm where `parameter`, still as the caller passed it, was tested equal to NULL."""
-    body_start = cfg.function.child_by_field_name("body").start_byte
+    body_start = function_body(cfg.function).start_byte
 
     def is_parameter(node: Node | None) -> bool:
         return _is_name(node, parameter)

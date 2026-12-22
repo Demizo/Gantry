@@ -3,7 +3,7 @@ from pathlib import Path
 import tree_sitter_c as tsc
 from tree_sitter import Language, Node, Parser, Tree
 
-from .ast_nodes import iter_nodes
+from .ast_nodes import is_function, iter_nodes
 
 _LANGUAGE = Language(tsc.language())
 _CONTROL_FLOW = frozenset(
@@ -36,7 +36,7 @@ def iter_function_definitions(root: Node):
     stack = [root]
     while stack:
         node = stack.pop()
-        if node.type == "function_definition":
+        if is_function(node):
             yield node
             continue
         stack.extend(reversed(node.children))

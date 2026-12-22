@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from tree_sitter import Node
 
-from .ast_nodes import declarator_identifier, text
+from .ast_nodes import declarator_identifier, is_function, text
 
 _SCOPES = ("compound_statement", "for_statement", "function_definition")
 
@@ -67,7 +67,7 @@ def parameter_identifiers(function: Node) -> list[Node | None]:
 
 def _declaration_of(identifier: Node) -> Node | None:
     function = identifier.parent
-    while function is not None and function.type != "function_definition":
+    while function is not None and not is_function(function):
         function = function.parent
     if function is None:
         return None

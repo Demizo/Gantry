@@ -21,7 +21,7 @@ Usage
 
     uv run --project tools/resource_check resource-check <path>... [--annotations <file-or-dir>]...
 
-Each ``<path>`` is a ``.c`` file or a directory searched for ``.c`` files. Functions defined in the headers that annotations are read from, such as ``static inline`` functions, are checked too, once per run. The checker exits non-zero if it reports any of these, a policy violation, an annotation error or code it could not parse. A path that doesn't exist, or a run that finds no ``.c`` file or header to check, is a usage error.
+Each ``<path>`` is a ``.c`` file or a directory searched for ``.c`` files. Functions defined in the headers that annotations are read from, such as ``static inline`` functions, are checked too, once per run. A function defined through a macro, such as ``ZTEST(suite, name) { ... }``, is checked as a function without parameters or tags of its own. The checker exits non-zero if it reports any of these, a policy violation, an annotation error or code it could not parse. A path that doesn't exist, or a run that finds no ``.c`` file or header to check, is a usage error.
 
 Annotations are used to determine what function acquire or release resources. The resource checker includes annotation for common Zephyr functions that allocate or release resources. Annotations are read from functions in the checked source, ``--annotations`` provides additional files to read annotations from.
 
