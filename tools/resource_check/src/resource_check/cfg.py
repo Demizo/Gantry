@@ -170,7 +170,9 @@ class _CFGBuilder:
             else_entry = self.new_block()
             self.add_edge(current, else_entry)
             branch.false_target = else_entry
-            else_stmt = alternative.named_children[0]
+            else_stmt = next(
+                child for child in alternative.named_children if child.type != "comment"
+            )
             else_exit = self.build_stmt(else_stmt, else_entry)
         else:
             else_exit = current
