@@ -37,6 +37,9 @@ src = [".", "python/stow-client/src", "tools/protocol_spec/src", "tools/resource
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
 
+[tool.ruff.per-file-target-version]
+"tools/resource_check/**" = "py312"
+
 [tool.uv.workspace]
 members = ["python/stow-client", "samples/example_app", "tools/protocol_spec", "tools/link_broker", "tools/stow_gen"]
 exclude = ["tools/resource_check"]

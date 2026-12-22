@@ -5,7 +5,7 @@ description = "Finds resources that leak on a return path in C code, driven by @
 authors = [{ name = "Demizo", email = "demizodemazo@gmail.com" }]
 readme = "README.md"
 license = "Apache-2.0"
-requires-python = ">=3.13"
+requires-python = ">=3.12"
 dependencies = [
     "tree-sitter>=0.26.0",
     "tree-sitter-c>=0.24.2",
