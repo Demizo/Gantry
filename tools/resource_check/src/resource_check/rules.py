@@ -5,7 +5,7 @@ from typing import Protocol
 
 from tree_sitter import Node
 
-from .annotations import RETURN_TARGET, Annotations, Spec, Tag
+from .annotations import ANY_CLASS, RETURN_TARGET, Annotations, Spec, Tag
 from .ast_nodes import (
     call_args,
     call_name,
@@ -152,6 +152,14 @@ class _Obligations:
     def keys(self) -> list[Key]:
         return list(dict.fromkeys([*self.acquires, *self.held_at_entry]))
 
+    def origins(self, key: Key) -> list[Node | None]:
+        """Where `key` may come from, in source order: None for the caller, then the calls that acquire it.
+
+        Each origin is followed on its own, so a finding names one that may still be held.
+        """
+        caller = [None] if key in self.held_at_entry else []
+        return [*caller, *sorted(self.acquires.get(key, []), key=line)]
+
     def kept_on_failure(self, key: Key) -> str | None:
         """The condition of a conditional release promise: a literal failure of it leaves the parameter to the caller."""
         tag = self.contract.releases.get(key.identifier)
@@ -219,6 +227,13 @@ def _failing_calls(cfg: CFG, contract: Contract, events_of: EventsOf) -> dict[in
     return failing
 
 
+def _origin(cfg: CFG, acquire: Node | None) -> str:
+    """Where a held resource came from: `acquire`, or without one, the caller."""
+    if acquire is None:
+        return f"passed to the function on line {line(cfg.function)}"
+    return f"acquired on line {line(acquire)}"
+
+
 class LeakRuleKind:
     def __init__(self, annotations: Annotations):
         self.annotations = annotations
@@ -226,11 +241,6 @@ class LeakRuleKind:
 
     def check(self, cfg: CFG, file_path: str) -> Iterable[Finding]:
         obligations = _obligations_of(cfg, self.annotations, self.events_of)
-        starts: dict[Key, Node] = {
-            key: min(calls, key=line) for key, calls in obligations.acquires.items()
-        }
-        starts.update(dict.fromkeys(obligations.held_at_entry, cfg.function))
-
         contract = obligations.contract
         variants = [
             (
@@ -242,7 +252,10 @@ class LeakRuleKind:
                 cfg, contract, self.events_of
             ).items()
         ]
-        for key, start_call in starts.items():
+        for key in obligations.keys():
+            resource = (
+                "resource" if key.resource_class == ANY_CLASS else key.resource_class
+            )
             failure_edges = find_failure_edges(cfg, key, self.events_of)
             null_edges = obligations.null_edges(cfg, key)
             kept_on = obligations.kept_on_failure(key)
@@ -252,25 +265,23 @@ class LeakRuleKind:
                         cfg, file_path, key, self.events_of, exit_ids
                     )
                     continue
-                for exit_block in find_unmatched_exits(
-                    cfg,
-                    key,
-                    events_of,
-                    failure_edges,
-                    held_at_entry=key in obligations.held_at_entry,
-                    empty_edges=null_edges,
-                ):
-                    if exit_block.id not in exit_ids:
-                        continue
-                    leak_line = line(exit_block.return_node)
+                leaked: dict[Node, Node | None] = {}
+                for origin in obligations.origins(key):
+                    for exit_block in find_unmatched_exits(
+                        cfg,
+                        key,
+                        partial(_acquired_only_at, events_of, origin),
+                        failure_edges,
+                        held_at_entry=origin is None,
+                        empty_edges=null_edges,
+                    ):
+                        if exit_block.id in exit_ids:
+                            leaked[exit_block.return_node] = origin
+                for return_node, origin in leaked.items():
                     yield Finding(
                         file=file_path,
-                        line=leak_line,
-                        text=(
-                            f"[{file_path}:{leak_line}] ERROR: Variable '{key.identifier.text}' "
-                            f"allocated/referenced on line {line(start_call)} was not released. "
-                            f"Leaked at line {leak_line}"
-                        ),
+                        line=line(return_node),
+                        text=f"{resource} '{key.identifier.text}' {_origin(cfg, origin)} was not released",
                     )
 
 
@@ -283,13 +294,12 @@ def _released_before_failure(
     )
     for block in cfg.blocks:
         if block.id in exit_ids and block.return_node.id in released:
-            return_line = line(block.return_node)
             yield Finding(
                 file=file_path,
-                line=return_line,
+                line=line(block.return_node),
                 text=(
-                    f"[{file_path}:{return_line}] ERROR: Variable '{key.identifier.text}' released before "
-                    f"a failure return at line {return_line}, after which its caller still holds it"
+                    f"variable '{key.identifier.text}' released before a failure return, "
+                    f"after which its caller still holds it"
                 ),
             )
 
@@ -330,14 +340,12 @@ class MarkerAfterReleaseRuleKind:
                     affects(event, key) for event in self.events_of(call)
                 ):
                     continue
-                call_line = line(call)
                 yield Finding(
                     file=file_path,
-                    line=call_line,
+                    line=line(call),
                     text=(
-                        f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier.text}' marked by "
-                        f"{callee_spec(self.annotations, call).name} at line {call_line} where it may already be "
-                        f"released"
+                        f"variable '{key.identifier.text}' marked by "
+                        f"{callee_spec(self.annotations, call).name} where it may already be released"
                     ),
                 )
 
@@ -441,14 +449,8 @@ class AcquiredWhileHeldRuleKind:
         events_of = partial(_with_hand_offs, obligations.contract, self.events_of, None)
         writes = [write for block in cfg.blocks for write in block.writes]
         for key in obligations.keys():
-            calls = obligations.acquires.get(key, [])
             failure_edges = find_failure_edges(cfg, key, self.events_of)
             null_edges = obligations.null_edges(cfg, key)
-
-            # Each origin is followed on its own, so a finding names the acquire it may still hold.
-            origins: list[Node | None] = sorted(calls, key=line)
-            if key in obligations.held_at_entry:
-                origins.insert(0, None)
             held_by = [
                 (
                     origin,
@@ -461,7 +463,7 @@ class AcquiredWhileHeldRuleKind:
                         empty_edges=null_edges,
                     ),
                 )
-                for origin in origins
+                for origin in obligations.origins(key)
             ]
             overwrites = [
                 write
@@ -470,23 +472,19 @@ class AcquiredWhileHeldRuleKind:
             ]
             declarations = [write for write in writes if declares(write, key)]
             for verb, node in [
-                *(("acquired", call) for call in calls),
+                *(("acquired", call) for call in obligations.acquires.get(key, [])),
                 *(("assigned", write) for write in overwrites),
                 *(("declared again", write) for write in declarations),
             ]:
                 holders = [origin for origin, held in held_by if node.id in held]
                 if not holders:
                     continue
-                node_line = line(node)
-                origin_line = line(
-                    holders[-1] if holders[-1] is not None else cfg.function
-                )
                 yield Finding(
                     file=file_path,
-                    line=node_line,
+                    line=line(node),
                     text=(
-                        f"[{file_path}:{node_line}] ERROR: Variable '{key.identifier.text}' {verb} at line "
-                        f"{node_line} while it may still hold the resource acquired on line {origin_line}"
+                        f"variable '{key.identifier.text}' {verb} while it may still hold the resource "
+                        f"{_origin(cfg, holders[-1])}"
                     ),
                 )
 
@@ -503,10 +501,7 @@ def _released_finding(file_path: str, call_line: int, key: Key, problem: str):
     return Finding(
         file=file_path,
         line=call_line,
-        text=(
-            f"[{file_path}:{call_line}] ERROR: Variable '{key.identifier.text}' "
-            f"{problem} at line {call_line}"
-        ),
+        text=f"variable '{key.identifier.text}' {problem}",
     )
 
 
@@ -537,14 +532,12 @@ class IdentifierArgumentRuleKind:
                     arg = _tracked_argument(call, spec, target)
                     if arg is None or unwrap_identifier_reference(arg) is not None:
                         continue
-                    call_line = line(call)
                     yield Finding(
                         file=file_path,
-                        line=call_line,
+                        line=line(call),
                         text=(
-                            f"[{file_path}:{call_line}] POLICY ERROR: Used an expression "
-                            f"({text(arg)}) instead of an identifier. Static analysis requires "
-                            f"the use of identifiers!"
+                            f"used an expression ({text(arg)}) instead of an identifier. "
+                            f"Static analysis requires the use of identifiers!"
                         ),
                     )
 
@@ -563,13 +556,11 @@ class UncapturedResultRuleKind:
                 returns = [tag for tag in spec.acquires if tag.target == RETURN_TARGET]
                 if not returns or passes_through(contract, returns, call):
                     continue
-                call_line = line(call)
                 yield Finding(
                     file=file_path,
-                    line=call_line,
+                    line=line(call),
                     text=(
-                        f"[{file_path}:{call_line}] POLICY ERROR: The result of "
-                        f"{text(call.child_by_field_name('function'))} must be assigned to an identifier. "
+                        f"the result of {text(call.child_by_field_name('function'))} must be assigned to an identifier. "
                         f"Static analysis requires the use of identifiers!"
                     ),
                 )
@@ -589,13 +580,11 @@ class UntestedReleaseRuleKind:
                 for event in self.events_of(call):
                     if _is_tested(cfg, contract, self.events_of, event):
                         continue
-                    call_line = line(call)
                     yield Finding(
                         file=file_path,
-                        line=call_line,
+                        line=line(call),
                         text=(
-                            f"[{file_path}:{call_line}] POLICY ERROR: The result of "
-                            f"{text(call.child_by_field_name('function'))} must be tested, because it releases "
+                            f"the result of {text(call.child_by_field_name('function'))} must be tested, because it releases "
                             f"'{event.identifier.text}' {event.condition}. Static analysis requires an if!"
                         ),
                     )

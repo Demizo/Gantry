@@ -57,7 +57,7 @@ Most allocations only acquire when they succeed. ``on-success`` means success is
     }
     MEM_UNREF(buf);
 
-A release with a condition happens only when the call succeeds. On the failure branch of a test of the result the resource is still held, so the caller releases it or tries again. The result of such a call must be tested by an ``if``, or it is reported as a policy error:
+A release with a condition happens only when the call succeeds. On the failure branch of a test of the result the resource is still held, so the caller releases it or tries again. The result of such a call must be tested by an ``if``, or it is reported:
 
 .. code-block:: c
 

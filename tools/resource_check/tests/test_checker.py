@@ -13,17 +13,17 @@ _EXPECTED_COMMENT = re.compile(
     r"|RELEASED BEFORE FAILURE|POLICY ERROR):\s*(\w+)"
 )
 _FINDING = re.compile(
-    r"(?:Variable '(\w+)'|The result of (\w+)) "
-    r".*?(was not released|released twice|used after release|acquired at line|assigned at line|declared again at line|must be assigned"
+    r"(?:\w+ '(\w+)'|the result of (\w+)) "
+    r".*?(was not released|released twice|used after release|acquired while|assigned while|declared again while|must be assigned"
     r"|must be tested|released before a failure return|where it may already be released)"
 )
 _KINDS = {
     "was not released": "LEAK",
     "released twice": "RELEASED TWICE",
     "used after release": "USED AFTER RELEASE",
-    "acquired at line": "ACQUIRED WHILE HELD",
-    "assigned at line": "ASSIGNED WHILE HELD",
-    "declared again at line": "DECLARED WHILE HELD",
+    "acquired while": "ACQUIRED WHILE HELD",
+    "assigned while": "ASSIGNED WHILE HELD",
+    "declared again while": "DECLARED WHILE HELD",
     "must be assigned": "POLICY ERROR",
     "must be tested": "POLICY ERROR",
     "released before a failure return": "RELEASED BEFORE FAILURE",
@@ -91,8 +91,7 @@ def test_identifier_argument_rule_flags_non_identifier_argument(check_source):
         }
     """)
     assert len(findings) == 1
-    assert "POLICY ERROR" in findings[0].text
-    assert "p->field" in findings[0].text
+    assert "(p->field) instead of an identifier" in findings[0].text
 
 
 def test_identifier_argument_rule_applies_to_field_calls(check_source):
@@ -108,8 +107,7 @@ def test_identifier_argument_rule_applies_to_field_calls(check_source):
         }
     """)
     assert len(findings) == 1
-    assert "POLICY ERROR" in findings[0].text
-    assert "p->value" in findings[0].text
+    assert "(&(p->value)) instead of an identifier" in findings[0].text
 
 
 def test_identifier_rule_checks_the_annotated_parameter_only(check_source):
@@ -176,7 +174,7 @@ def test_annotation_errors_in_the_checked_file_are_reported(check_source):
         void f(void* p);
     """)
     assert len(findings) == 1
-    assert "ANNOTATION ERROR" in findings[0].text
+    assert "'nope' is not a parameter of 'f'" in findings[0].text
 
 
 @pytest.mark.parametrize(
@@ -199,7 +197,7 @@ def test_return_target_acquire_must_be_assigned_to_an_identifier(
         }}
     """)
     assert len(findings) == 1
-    assert "POLICY ERROR" in findings[0].text
+    assert "must be assigned to an identifier" in findings[0].text
     assert "net_buf_" in findings[0].text
 
 
@@ -228,7 +226,7 @@ def test_assigned_return_target_acquire_is_tracked_through_casts(
         }}
     """)
     assert [f.line for f in findings] == [8]
-    assert "Variable 'b'" in findings[0].text
+    assert "net_buf 'b'" in findings[0].text
 
 
 def test_code_the_parser_cannot_read_is_reported(check_source):
@@ -245,7 +243,7 @@ def test_code_the_parser_cannot_read_is_reported(check_source):
         }
     """)
     assert len(findings) == 1
-    assert "PARSE ERROR" in findings[0].text
+    assert "could not read this code" in findings[0].text
     assert findings[0].line == 2
 
 
@@ -302,6 +300,40 @@ def test_main_reads_annotations_from_headers_under_a_checked_directory(
 
     assert main([str(src)]) == 1
     assert "'msg'" in capsys.readouterr().out
+
+
+def test_main_prints_findings_as_compilers_do(tmp_path, capsys):
+    source = tmp_path / "app.c"
+    source.write_text("""
+        void acquired(void) {
+            void* block = k_malloc(4);
+        }
+
+        /** @releases heap block */
+        void passed(void* block) {
+            block = NULL;
+        }
+
+        /** @releases * any */
+        void passed_any_class(void* any) {
+        }
+
+        /** @releases heap block */
+        void replaced(void* block) {
+            k_free(block);
+            block = k_malloc(4);
+        }
+    """)
+
+    assert main([str(source)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"{source}:4: error: heap 'block' acquired on line 3 was not released",
+        f"{source}:8: error: variable 'block' assigned while it may still hold the resource"
+        " passed to the function on line 7",
+        f"{source}:9: error: heap 'block' passed to the function on line 7 was not released",
+        f"{source}:13: error: resource 'any' passed to the function on line 12 was not released",
+        f"{source}:19: error: heap 'block' acquired on line 18 was not released",
+    ]
 
 
 def test_main_does_not_share_tags_from_other_checked_sources(tmp_path):
@@ -399,4 +431,4 @@ def test_main_checks_the_functions_of_an_annotation_header_once(
     )
     out = capsys.readouterr().out
     assert out.count("'msg'") == 1
-    assert f"[{Path('include') / 'app.h'}:" in out
+    assert f"{Path('include') / 'app.h'}:3: error: " in out

@@ -238,7 +238,6 @@ def test_same_named_fields_must_match(other, message):
     assert registry.add_field(first) is None
     conflict = registry.add_field(second)
     assert conflict is not None
-    assert "ANNOTATION ERROR" in conflict.text
     assert message in conflict.text
 
 
@@ -270,7 +269,7 @@ def test_same_named_fields_with_matching_tags_and_positions_agree():
         ),
         (
             "/** @acquires memory return */\nvoid f(void);",
-            "'return' target on void function 'f'",
+            "tag target 'return' is not valid on void function 'f'",
         ),
         (
             "/** @releases memory return */\nvoid* f(void);",
@@ -296,11 +295,11 @@ def test_same_named_fields_with_matching_tags_and_positions_agree():
         ("/** @acquires * p */\nvoid f(void** p);", "'*' is only valid on @releases"),
         (
             "/** @acquires memory p sometimes */\nvoid f(void** p);",
-            "unknown modifier 'sometimes'",
+            "unknown tag modifier 'sometimes'",
         ),
         (
             "/** @releases memory p sometimes */\nvoid f(void* p);",
-            "unknown modifier 'sometimes'",
+            "unknown tag modifier 'sometimes'",
         ),
         ("/** @acquires memory */\nvoid f(void** p);", "malformed tag"),
         ("/** @releases memory p extra words */\nvoid f(void* p);", "malformed tag"),
@@ -320,8 +319,6 @@ def test_validation_errors(source, message):
     scan = _scan(source)
     assert len(scan.findings) >= 1
     assert message in scan.findings[0].text
-    assert scan.findings[0].text.startswith("[t.h:")
-    assert "ANNOTATION ERROR" in scan.findings[0].text
     assert scan.specs == []
 
 
@@ -388,5 +385,5 @@ def test_load_annotations_reports_conflicts_across_files(tmp_path: Path):
     _, findings = load_annotations([tmp_path])
 
     assert len(findings) == 1
-    assert "b.h" in findings[0].text
+    assert findings[0].file == str(tmp_path / "b.h")
     assert "a.h" in findings[0].text

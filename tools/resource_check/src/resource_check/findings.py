@@ -8,4 +8,4 @@ class Finding:
     text: str
 
     def __str__(self) -> str:
-        return self.text
+        return f"{self.file}:{self.line}: error: {self.text}"

@@ -82,7 +82,7 @@ This function leaks on one of its three paths:
 
 .. code-block:: text
 
-    ERROR: Variable 'buffer' allocated/referenced on line 3 was not released. Leaked at line 10
+    src/sensor.c:10: error: memory 'buffer' acquired on line 3 was not released
 
 ``MEM_ALLOC`` is tagged ``on-non-null``, so ``return -ENOMEM`` is clean. The ``-EINVAL`` return still owes the buffer. Moving the check above the allocation fixes it.
 

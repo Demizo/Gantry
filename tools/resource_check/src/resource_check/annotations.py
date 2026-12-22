@@ -128,7 +128,7 @@ class Annotations:
             problem = "put a target at a different parameter position than the field"
         else:
             return None
-        return _error(
+        return Finding(
             spec.file,
             spec.line,
             f"tags on field '{spec.name}' {problem} at {existing.file}:{existing.line}",
@@ -142,16 +142,10 @@ def _add_named(registry: dict[str, Spec], spec: Spec, what: str) -> Finding | No
         return None
     if existing.tags == spec.tags:
         return None
-    return _error(
+    return Finding(
         spec.file,
         spec.line,
         f"tags on {what} conflict with the tags at {existing.file}:{existing.line}",
-    )
-
-
-def _error(file: str, line: int, message: str) -> Finding:
-    return Finding(
-        file=file, line=line, text=f"[{file}:{line}] ANNOTATION ERROR: {message}"
     )
 
 
@@ -232,22 +226,24 @@ def _parse_tag(kind: TagKind, rest: str, line: int, file: str) -> Tag | Finding:
     if len(words) not in (2, 3):
         resource_class = "<class>" if kind == "acquires" else "<class | *>"
         usage = f"@{kind} {resource_class} <target> [on-success | on-non-null]"
-        return _error(file, line, f"malformed tag, expected '{usage}'")
+        return Finding(file, line, f"malformed tag, expected '{usage}'")
 
     resource_class, target = words[0], words[1]
     modifier = words[2] if len(words) == 3 else None
 
     if resource_class == ANY_CLASS:
         if kind == "acquires":
-            return _error(file, line, "'*' is only valid on @releases")
+            return Finding(file, line, "'*' is only valid on @releases")
     elif not _IDENTIFIER.match(resource_class):
-        return _error(file, line, f"'{resource_class}' is not a valid resource class")
+        return Finding(file, line, f"'{resource_class}' is not a valid resource class")
 
     if target != RETURN_TARGET and not _IDENTIFIER.match(target):
-        return _error(file, line, f"'{target}' is not a parameter name or 'return'")
+        return Finding(
+            file, line, f"tag target '{target}' is not a parameter name or 'return'"
+        )
 
     if modifier is not None and modifier not in CONDITIONS:
-        return _error(file, line, f"unknown modifier '{modifier}'")
+        return Finding(file, line, f"unknown tag modifier '{modifier}'")
 
     return Tag(kind, resource_class, target, modifier, line)
 
@@ -255,15 +251,19 @@ def _parse_tag(kind: TagKind, rest: str, line: int, file: str) -> Tag | Finding:
 def _validate_target(tag: Tag, described: Declaration, file: str) -> Finding | None:
     if tag.target == RETURN_TARGET:
         if tag.kind == "releases":
-            return _error(file, tag.line, "'return' is not a valid @releases target")
+            return Finding(file, tag.line, "'return' is not a valid @releases target")
         if described.returns_void:
-            return _error(
-                file, tag.line, f"'return' target on void function '{described.name}'"
+            return Finding(
+                file,
+                tag.line,
+                f"tag target 'return' is not valid on void function '{described.name}'",
             )
         return None
     if tag.target not in described.params:
-        return _error(
-            file, tag.line, f"'{tag.target}' is not a parameter of '{described.name}'"
+        return Finding(
+            file,
+            tag.line,
+            f"tag target '{tag.target}' is not a parameter of '{described.name}'",
         )
     return None
 
@@ -276,7 +276,7 @@ def _find_conflicts(tags: list[Tag], file: str) -> list[Finding]:
         previous = seen.setdefault(key, tag)
         if previous != tag:
             findings.append(
-                _error(
+                Finding(
                     file,
                     tag.line,
                     f"@{tag.kind} '{tag.target}' conflicts with the tag on line {previous.line}",
@@ -313,7 +313,7 @@ def scan_tree(tree: Tree, file: str) -> Scan:
         )
         if described is None:
             scan.findings.append(
-                _error(
+                Finding(
                     file,
                     tags[0].line,
                     "tag is not followed by a function or macro declaration, or a function pointer field or typedef",

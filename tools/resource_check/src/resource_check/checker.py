@@ -38,8 +38,8 @@ def check_file(path: Path, annotations: Annotations, parser: Parser) -> list[Fin
                 file=str(path),
                 line=line(node),
                 text=(
-                    f"[{path}:{line(node)}] PARSE ERROR: The parser could not read this code, so the functions "
-                    f"in it are not analysed. A preprocessor conditional that splits a block is the usual cause."
+                    "the parser could not read this code, so the functions in it are not analysed. "
+                    "A preprocessor conditional that splits a block is the usual cause."
                 ),
             )
         )
