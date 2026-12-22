@@ -323,6 +323,30 @@ def test_main_rejects_a_missing_annotation_path(tmp_path):
     assert exit_info.value.code == 2
 
 
+def test_main_rejects_a_missing_path(tmp_path, capsys):
+    source = tmp_path / "app.c"
+    source.write_text("int f(void) { return 0; }")
+    with pytest.raises(SystemExit) as exit_info:
+        main([str(source), str(tmp_path / "missing")])
+    assert exit_info.value.code == 2
+    assert "path not found" in capsys.readouterr().err
+
+
+def test_main_rejects_a_run_only_when_no_path_has_a_file_to_check(tmp_path, capsys):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / "notes.txt").write_text("")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "app.h").write_text("int f(void);")
+
+    assert main([str(empty), str(src)]) == 0
+    with pytest.raises(SystemExit) as exit_info:
+        main([str(empty)])
+    assert exit_info.value.code == 2
+    assert "no C files or headers to check" in capsys.readouterr().err
+
+
 def test_main_exits_non_zero_on_annotation_errors(tmp_path, capsys):
     header = tmp_path / "bad.h"
     header.write_text("/** @releases memory nope */\nvoid f(void* p);")

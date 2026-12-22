@@ -60,7 +60,12 @@ def iter_c_files(target: Path):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("paths", nargs="+", type=Path)
+    parser.add_argument(
+        "paths",
+        nargs="+",
+        type=Path,
+        help="C file to check, or directory to search for .c and .h files",
+    )
     parser.add_argument(
         "--annotations",
         action="append",
@@ -71,6 +76,9 @@ def main(argv=None) -> int:
     )
     args = parser.parse_args(argv)
 
+    for path in args.paths:
+        if not path.exists():
+            parser.error(f"path not found: {path}")
     for path in args.annotations:
         if not path.exists():
             parser.error(f"annotation path not found: {path}")
@@ -86,7 +94,10 @@ def main(argv=None) -> int:
         for header in iter_annotation_files(source):
             headers.setdefault(header.resolve(), header)
     c_files = [c_file for target in args.paths for c_file in iter_c_files(target)]
-    for path in [*headers.values(), *c_files]:
+    checked_files = [*headers.values(), *c_files]
+    if not checked_files:
+        parser.error("no C files or headers to check")
+    for path in checked_files:
         findings.extend(check_file(path, annotations, tree_sitter_parser))
 
     unique = {(f.file, f.line, f.text): f for f in findings}
