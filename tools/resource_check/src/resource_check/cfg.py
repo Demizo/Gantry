@@ -77,9 +77,25 @@ class _CFGBuilder:
         end = self.build_compound(body, entry)
         # A void function's last path has no return statement
         self.build_return(body.children[-1], end)
+        self.link_gotos()
+        return CFG(function=function_node, entry=entry, blocks=self.blocks)
+
+    def link_gotos(self) -> None:
         for goto_block, label in self.pending_gotos:
             self.add_edge(goto_block, self.label_blocks.get(label))
-        return CFG(function=function_node, entry=entry, blocks=self.blocks)
+
+    def build_block(self, node: Node, current: BasicBlock | None) -> BasicBlock | None:
+        """A macro's block, as in `CHECKIF(...) { return; }`, may be skipped when no path leaves its end. Any other
+        block runs once.
+        """
+        if current is None or not _follows_macro(node) or _reaches_end(node):
+            return self.build_compound(node, current)
+        body_entry = self.new_block()
+        self.add_edge(current, body_entry)
+        after = self.new_block()
+        self.add_edge(current, after)
+        self.add_edge(self.build_compound(node, body_entry), after)
+        return after
 
     def build_compound(
         self, node: Node, current: BasicBlock | None
@@ -343,6 +359,25 @@ def _arm_statements(arm: Node) -> list[Node]:
     return [child for child in arm.named_children if child not in directive]
 
 
+def _follows_macro(block: Node) -> bool:
+    """An unexpanded macro before its block parses as an expression statement with a missing `;`."""
+    previous = block.prev_named_sibling
+    return (
+        previous is not None
+        and previous.type == "expression_statement"
+        and previous.children[-1].is_missing
+    )
+
+
+def _reaches_end(block: Node) -> bool:
+    """Whether a path from the start of `block` leaves its end, found by building the block on its own."""
+    builder = _CFGBuilder(passes=1)
+    entry = builder.new_block()
+    end = builder.build_compound(block, entry)
+    builder.link_gotos()
+    return end is not None and end.id in _reachable_blocks(entry)
+
+
 def _is_default(node: Node) -> bool:
     return node.type == "case_statement" and node.child_by_field_name("value") is None
 
@@ -359,7 +394,7 @@ def _always_false(condition: Node | None) -> bool:
 
 
 _STMT_HANDLERS = {
-    "compound_statement": _CFGBuilder.build_compound,
+    "compound_statement": _CFGBuilder.build_block,
     "return_statement": _CFGBuilder.build_return,
     "break_statement": _CFGBuilder.build_break,
     "continue_statement": _CFGBuilder.build_continue,
@@ -376,9 +411,9 @@ _STMT_HANDLERS = {
 }
 
 
-def _reachable_blocks(cfg: CFG) -> set[int]:
-    seen = {cfg.entry.id}
-    stack = [cfg.entry]
+def _reachable_blocks(entry: BasicBlock) -> set[int]:
+    seen = {entry.id}
+    stack = [entry]
     while stack:
         block = stack.pop()
         for successor in block.successors:
@@ -393,6 +428,6 @@ def build_cfg(function_node: Node, unroll_loops: bool = False) -> CFG:
     second, which keeps the real back edge, so a release in a loop of something held before it meets its second pass.
     """
     cfg = _CFGBuilder(passes=2 if unroll_loops else 1).build(function_node)
-    reachable = _reachable_blocks(cfg)
+    reachable = _reachable_blocks(cfg.entry)
     cfg.blocks = [b for b in cfg.blocks if b.id in reachable]
     return cfg
